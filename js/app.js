@@ -461,6 +461,16 @@ function danger() {
     el('button', { className: 'big soft', on: { click: () => copy(D.backup(), 'Backup copied. Keep it in Notes.') } }, 'Copy a backup first'),
     el('button', { className: 'big warn', on: { click: reset } }, 'Delete everything'));
 }
+function restore(o) {
+  const go = () => { D.replaceAll(o); location.reload(); };
+  if (!D.S.items.length && !D.S.marbles.length) { go(); return; }
+  const list = x => `${s_(Array.isArray(x.items) ? x.items.length : 0, 'item')} and ${s_(x.marbles.length, 'marble')}`;
+  sheet(el('h2', {}, 'Replace everything?'),
+    el('p', { className: 'lead' }, `This backup has ${list(o)}. It replaces the ${list(D.S)} on this phone, with every tick and streak. It can’t be undone.`),
+    el('button', { className: 'big', css: { 'margin-top': 0 }, on: { click: shut } }, 'Keep what I have'),
+    el('button', { className: 'big soft', on: { click: () => copy(D.backup(), 'Backup copied. Keep it in Notes.') } }, 'Copy a backup first'),
+    el('button', { className: 'big warn', on: { click: go } }, 'Replace with the backup'));
+}
 let clearing = false;
 function reset() {
   if (clearing) return;
@@ -499,10 +509,10 @@ async function take(text) {
   try {
     if (D.looksLikeKey(text)) { const r = await D.pull(text); if (D.S.sample) { D.S.sample = undefined; D.save(); } render(); shut(); toast(told(r) || 'Connected to Claude'); return; }
     const o = JSON.parse(text.replace(/^[^{]*/, '').replace(/[^}]*$/, ''));
-    if (o.v === 1 && Array.isArray(o.marbles)) { D.replaceAll(o); location.reload(); return; }
+    if (o.v === 1 && Array.isArray(o.marbles)) { restore(o); return; }
     if (!Array.isArray(o.items)) throw 0;
-    for (const i of o.items) { i.id ||= D.id(); i.rev = Math.max(i.rev || 0, (D.S.sync.seen[i.id] || 0) + 1); }
-    const r = D.merge(o); render(); shut(); toast(told(r) || 'Nothing new');
+    for (const i of o.items) i.id ||= D.id();
+    const r = D.merge(o, true); render(); shut(); toast(told(r) || 'Nothing new');
   } catch (e) { toast(D.looksLikeKey(text) ? navigator.onLine ? 'That code does not open the list' : 'You need internet for this once' : 'That is not a code or a list from Claude'); }
 }
 async function fetchList(loud) {
@@ -617,6 +627,7 @@ function check() {
   if (current !== D.today()) { const first = current === null; current = D.today(); shown = null; render(); if (first) { const w = D.S.week || D.weekOf(current); pour(w); } newWeek(); }
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { check(); fetchList(); kick(); } });
+D.onOtherTab(() => { world.bodies = []; shown = null; shut(); render(); pour(D.S.week || D.weekOf(D.today())); });
 setInterval(check, 30000);
 addEventListener('resize', measure);
 

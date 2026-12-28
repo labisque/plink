@@ -13,13 +13,21 @@ export function load() {
     const raw = localStorage.getItem(KEY);
     if (raw) { const o = JSON.parse(raw); S = { ...blank(), ...o, set: { ...blank().set, ...o.set }, sync: { ...blank().sync, ...o.sync } }; return true; }
   } catch {}
+  S = blank();
   return false;
 }
+// Another tab changed or cleared the data: take over what is stored now.
+export const onOtherTab = f => addEventListener('storage', e => { if (e.key === KEY || e.key === null) { load(); f(); } });
 export function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); return true; } catch { return false; } }
 export function replaceAll(o) {
   const b = blank(), n = { ...b, ...o };
   for (const k in b) if (b[k] && typeof b[k] === 'object' && (Array.isArray(n[k]) !== Array.isArray(b[k]) || typeof n[k] !== 'object' || !n[k])) n[k] = b[k];
-  n.items = n.items.filter(i => i && i.id && i.title).map(i => ({ ...i, ...clean(i) }));
+  const t = today();
+  n.items = n.items.filter(i => i && goodId(i.id) && i.title).map(i => ({ ...i, kind: 'build', times: 1, size: 2, color: 0, order: 0, tiny: '', since: t, ...clean(i), created: isDay(i.created) && i.created <= t ? i.created : t, done: isDay(i.done) ? i.done : null, best: i.best | 0 }));
+  n.marbles = n.marbles.filter(m => m && isDay(m.d));
+  for (const d in n.log) if (!isDay(d) || !n.log[d] || typeof n.log[d] !== 'object') delete n.log[d];
+  for (const i in n.slips) if (!Array.isArray(n.slips[i])) delete n.slips[i];
+  if (!isDay(n.week)) n.week = null;
   n.sync = { ...b.sync, ...n.sync, key: S.sync.key };            // a backup never brings or changes the key
   S = n; save();
 }
@@ -40,6 +48,10 @@ export const between = (a, b) => Math.round((dateOf(b) - dateOf(a)) / 864e5);
 export const weekday = day => dateOf(day).getDay() || 7;                // Monday 1 ... Sunday 7
 export const weekOf = day => plus(day, 1 - weekday(day));               // its Monday
 
+// Pasted text can hold anything: only real days and plain ids get in.
+const isDay = v => /^2\d{3}-\d\d-\d\d$/.test(v) && !isNaN(dateOf(v));
+const goodId = v => /^[\w-]{1,24}$/.test(v) && !(v in {});
+
 // ---------- items
 export const id = () => Math.random().toString(36).slice(2, 8);
 export function make(o) {
@@ -58,8 +70,8 @@ const FIELDS = {
   color: v => ((v | 0) % 8 + 8) % 8, times: v => Math.min(MOST, Math.max(1, v | 0)), size: v => Math.min(3, Math.max(1, v | 0)),
   tiny: v => String(v || '').slice(0, 120), order: Number,
   days: v => Array.isArray(v) && v.length && v.length < 7 ? [...new Set(v.map(Number))].filter(d => d >= 1 && d <= 7).sort() : null,
-  when: v => v === 'later' || /^\d{4}-\d\d-\d\d$/.test(v) ? v : null,
-  since: v => /^\d{4}-\d\d-\d\d$/.test(v) ? v : today(),
+  when: v => v === 'later' || isDay(v) ? v : null,
+  since: v => isDay(v) ? v : today(),
 };
 export function clean(o) {
   const r = {};
@@ -136,7 +148,7 @@ export const clear = it => Math.max(0, between(it.since, today()));      // days
 // A run survives one missed day. Two in a row end it.
 export function run(it, end = today()) {
   let n = 0, missed = 0, best = 0, live = null, first = true;
-  for (let d = end; d >= it.created; d = plus(d, -1)) {
+  for (let d = end, days = 0; d >= it.created && days < 4000; d = plus(d, -1), days++) {
     if (!isDue(it, d)) continue;
     if (count(it, d) >= it.times) { n++; missed = 0; }
     else if (!(first && d === end)) {
@@ -158,17 +170,23 @@ async function open(box, key) {
 }
 export async function pull(key = S.sync.key) {
   if (!key) return null;
+  const was = S;
   const r = await fetch('list.enc.json?t=' + Date.now(), { cache: 'no-store' });
   if (!r.ok) throw new Error('no list ' + r.status);
   const doc = await open(await r.json(), key);
+  if (S !== was) return { added: 0, changed: 0, removed: 0 };      // reset or replaced while it was loading
   S.sync.key = key.trim(); S.sync.at = now();
   return merge(doc);
 }
-export function merge(doc) {
+// Text that was pasted is no authority: its revisions are not kept, so Claude's next edit still counts.
+export function merge(doc, pasted = false) {
   const res = { added: 0, changed: 0, removed: 0 };
   for (const r of doc.items || []) {
-    if (!r.id || (r.rev || 0) <= (S.sync.seen[r.id] || 0)) continue;
-    S.sync.seen[r.id] = r.rev;
+    if (!r || !goodId(r.id) || !(r.deleted || r.title)) continue;
+    if (!pasted) {
+      if ((r.rev || 0) <= (S.sync.seen[r.id] || 0)) continue;
+      S.sync.seen[r.id] = r.rev;
+    }
     const mine = byId(r.id);
     if (r.deleted) { if (mine) { drop(r.id); res.removed++; } continue; }
     const c = clean(r), known = (S.sync.since ||= {});

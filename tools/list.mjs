@@ -22,9 +22,13 @@ function read(key) {
   d.setAuthTag(all.subarray(-16));
   return JSON.parse(Buffer.concat([d.update(all.subarray(0, -16)), d.final()]).toString());
 }
+// The file is public. Padding to full blocks hides how long the list is and how much an edit changed.
+const BLOCK = 8192;
 function write(doc, key) {
+  const text = Buffer.from(JSON.stringify(doc)), full = Buffer.alloc(Math.ceil(text.length / BLOCK) * BLOCK, ' ');
+  text.copy(full);
   const iv = randomBytes(12), c = createCipheriv('aes-256-gcm', key, iv);
-  const data = Buffer.concat([c.update(JSON.stringify(doc)), c.final(), c.getAuthTag()]);
+  const data = Buffer.concat([c.update(full), c.final(), c.getAuthTag()]);
   fs.writeFileSync(FILE, JSON.stringify({ v: 1, iv: iv.toString('base64url'), data: data.toString('base64url') }) + '\n');
 }
 

@@ -30,4 +30,6 @@ You cannot see ticks. If the person wants advice on how it goes, ask for the tex
 - No build step and no libraries. After any change run `node tools/list.mjs pack`, or phones keep the old version.
 - Keep what is stored readable: never rename a field of `S` in `store.js` without converting the old one.
 - A day ends at 4 in the morning. A run survives one missed day and ends after two in a row. A slip never takes marbles away.
+- Pasted text is untrusted: it goes through `clean()`, `isDay()` and `goodId()`, never sets a revision, and a backup asks before it replaces anything.
+- Every GitHub Pages site of this account shares one origin with Plink. In a normal Safari tab, a script on another of these sites could read Plink's data and key (the Home Screen app keeps its own storage). Host other projects elsewhere, or keep outside scripts out of them.
 - A tap on an item is a real tap on `<input type="checkbox" switch>`: that is what gives the haptic tick on iPhone. A click made by script gives none.
