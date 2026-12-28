@@ -397,7 +397,7 @@ function settings() {
       el('button', { className: 'big soft', css: { 'margin-top': '16px' }, on: { click: () => copy(D.forClaude(), 'Copied. Paste it to Claude.') } }, 'Copy for Claude')),
     key && el('button', { className: 'big soft', on: { click: () => fetchList(true) } }, 'Check for changes'),
     el('p', { className: 'lab' }, 'Backup'),
-    el('button', { className: 'big soft', css: { 'margin-top': 0 }, on: { click: () => copy(JSON.stringify(D.S), 'Backup copied. Keep it in Notes.') } }, 'Copy everything'));
+    el('button', { className: 'big soft', css: { 'margin-top': 0 }, on: { click: () => copy(D.backup(), 'Backup copied. Keep it in Notes.') } }, 'Copy everything'));
 }
 const told = r => { const p = [r.added && `${r.added} added`, r.changed && `${r.changed} changed`, r.removed && `${r.removed} removed`].filter(Boolean); return p.length ? 'From Claude: ' + p.join(', ') : ''; };
 async function take(text) {

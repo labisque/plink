@@ -16,7 +16,15 @@ export function load() {
   return false;
 }
 export function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); return true; } catch { return false; } }
-export function replaceAll(o) { S = { ...blank(), ...o }; save(); }
+export function replaceAll(o) {
+  const b = blank(), n = { ...b, ...o };
+  for (const k in b) if (b[k] && typeof b[k] === 'object' && (Array.isArray(n[k]) !== Array.isArray(b[k]) || typeof n[k] !== 'object' || !n[k])) n[k] = b[k];
+  n.items = n.items.filter(i => i && i.id && i.title).map(i => ({ ...i, ...clean(i) }));
+  n.sync = { ...b.sync, ...n.sync, key: S.sync.key };            // a backup never brings or changes the key
+  S = n; save();
+}
+// The key stays on this phone: a backup may end up in a shared note.
+export const backup = () => JSON.stringify({ ...S, sync: { ...S.sync, key: null } });
 
 // ---------- days. A day ends at 4 in the morning, so a late evening still counts.
 const DAY_ENDS = 4;

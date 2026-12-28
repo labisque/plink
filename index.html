@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<!-- Only this app's own files may load or run, and it may talk to no other address. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Plink</title>
 <meta name="claude:search" content="Plink, a to-do and habit tracker for a phone. Every tick drops a real glass marble into a pit at the bottom of the screen, where it rolls, clinks and piles up. Habits to build, habits to break, one-off tasks, runs, a shelf of weekly jars and rare marbles to find.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=overlays-content">
