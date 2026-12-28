@@ -139,6 +139,9 @@ section h2 { font: 700 15px/1 Unbounded, sans-serif; padding: 12px 20px 8px; let
 .big { width: 100%; min-height: 56px; border-radius: 18px; background: var(--ink); color: var(--panel); font-weight: 700; font-size: 18px; margin-top: 16px; }
 .big.soft { background: var(--field); color: var(--ink); margin-top: 10px; }
 .big.red { background: none; color: #e0342b; margin-top: 4px; }
+.lab.red, .red2 { color: #d92d20 !important; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) :is(.lab.red, .red2) { color: #ff7a6e !important; } }
+.big.warn { background: #d92d20; color: #fff; margin-top: 10px; }
 .big:active, .seg button:active { transform: scale(.98); }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 6px 0 18px; }

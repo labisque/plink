@@ -23,6 +23,8 @@ export function replaceAll(o) {
   n.sync = { ...b.sync, ...n.sync, key: S.sync.key };            // a backup never brings or changes the key
   S = n; save();
 }
+// Back to the first day: list, ticks, marbles, settings and the key.
+export function wipe() { try { localStorage.removeItem(KEY); } catch {} S = blank(); }
 // The key stays on this phone: a backup may end up in a shared note.
 export const backup = () => JSON.stringify({ ...S, sync: { ...S.sync, key: null } });
 

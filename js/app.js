@@ -315,6 +315,7 @@ function sheet(...kids) {
   s.replaceChildren(...kids.flat().filter(Boolean));
   if (s.hidden) { s.hidden = false; $('shade').hidden = false; }
   s.scrollTop = 0; s.style.transform = '';
+  $('toast').hidden = true;
 }
 function shut() { $('sheet').hidden = true; $('shade').hidden = true; document.activeElement?.blur(); }
 // Keep the sheet inside what the keyboard leaves free, and the field that is being typed in inside the sheet.
@@ -447,10 +448,37 @@ function details(it) {
     el('button', { className: 'big soft', on: { click: () => editor(it) } }, 'Edit'));
 }
 
+const copy = async (text, ok, box) => {
+  try { await navigator.clipboard.writeText(text); toast(ok); }
+  catch { if (box) { box.value = text; box.select(); toast('Copy it from the box'); } else toast('Copying is not allowed here'); }
+};
+function danger() {
+  const m = D.S.marbles.length, n = D.S.items.length;
+  sheet(el('h2', {}, 'Reset Plink?'),
+    el('p', { className: 'lead' }, `This deletes ${s_(n, 'item')} and ${s_(m, 'marble')} from this phone, with every tick and streak${D.S.sync.key ? ', and disconnects Claude' : ''}. It can’t be undone.`),
+    D.S.sync.key && el('p', { className: 'lead' }, 'The list on GitHub stays. To get it back, connect again with your code.'),
+    el('button', { className: 'big', css: { 'margin-top': 0 }, on: { click: shut } }, 'Keep everything'),
+    el('button', { className: 'big soft', on: { click: () => copy(D.backup(), 'Backup copied. Keep it in Notes.') } }, 'Copy a backup first'),
+    el('button', { className: 'big warn', on: { click: reset } }, 'Delete everything'));
+}
+let clearing = false;
+function reset() {
+  if (clearing) return;
+  clearing = true;
+  A.unlock(); shut(); $('shelf').hidden = true;
+  A.drain(); world.open = true; kick();                    // the pit opens, and it all falls out
+  setTimeout(() => {
+    clearing = false;
+    world.open = false; world.bodies = []; flooding = null; world.surface = null;
+    D.wipe(); D.S.week = D.weekOf(D.today()); D.save();
+    A.setSound(true); tilt(false); render.open = false; editor.last = null; shown = null;
+    root.classList.remove('wet'); render(); kick();
+    toast('Everything is reset');
+  }, calm ? 0 : 1100);
+}
 function settings() {
   const sw = (name, text, on, set) => { const b = el('button', { className: 'sw', role: 'switch', 'aria-checked': String(on), on: { click: async () => { on = await set(!on); b.setAttribute('aria-checked', String(on)); } } }, el('div', {}, el('strong', {}, name), el('small', {}, text)), el('span', { className: 'knob' })); return b; };
   const box = el('textarea', { className: 'field sm', rows: 2, placeholder: 'Paste the code or list from Claude', 'aria-label': 'Paste from Claude' });
-  const copy = async (text, ok) => { try { await navigator.clipboard.writeText(text); toast(ok); } catch { box.value = text; box.select(); toast('Copy it from the box'); } };
   const key = D.S.sync.key;
   sheet(el('h2', {}, 'Settings'),
     sw('Sound', 'Quiet when the iPhone is on silent', D.S.set.sound, async v => { D.S.set.sound = v; D.save(); A.setSound(v); A.unlock(); setTimeout(A.tap, 60); return v; }),
@@ -458,10 +486,12 @@ function settings() {
     el('p', { className: 'lab' }, key ? 'Connected to Claude' : 'Connect to Claude'),
     box,
     el('div', { className: 'two' }, el('button', { className: 'big', on: { click: async () => { if (!box.value.trim()) { try { box.value = await navigator.clipboard.readText(); } catch { box.focus(); return; } } take(box.value); } } }, 'Paste'),
-      el('button', { className: 'big soft', css: { 'margin-top': '16px' }, on: { click: () => copy(D.forClaude(), 'Copied. Paste it to Claude.') } }, 'Copy for Claude')),
+      el('button', { className: 'big soft', css: { 'margin-top': '16px' }, on: { click: () => copy(D.forClaude(), 'Copied. Paste it to Claude.', box) } }, 'Copy for Claude')),
     key && el('button', { className: 'big soft', on: { click: () => fetchList(true) } }, 'Check for changes'),
     el('p', { className: 'lab' }, 'Backup'),
-    el('button', { className: 'big soft', css: { 'margin-top': 0 }, on: { click: () => copy(D.backup(), 'Backup copied. Keep it in Notes.') } }, 'Copy everything'));
+    el('button', { className: 'big soft', css: { 'margin-top': 0 }, on: { click: () => copy(D.backup(), 'Backup copied. Keep it in Notes.', box) } }, 'Copy everything'),
+    el('p', { className: 'lab red' }, 'Danger zone'),
+    el('button', { className: 'big soft red2', css: { 'margin-top': 0 }, on: { click: danger } }, 'Reset Plink'));
 }
 const told = r => { const p = [r.added && `${r.added} added`, r.changed && `${r.changed} changed`, r.removed && `${r.removed} removed`].filter(Boolean); return p.length ? 'From Claude: ' + p.join(', ') : ''; };
 async function take(text) {
