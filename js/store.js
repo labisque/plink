@@ -3,7 +3,7 @@ import { FINDS } from './marbles.js';
 
 const KEY = 'plink.v1';
 const blank = () => ({
-  v: 1, items: [], log: {}, marbles: [], slips: {}, perfect: {}, urges: 0, week: null,
+  v: 1, items: [], log: {}, marbles: [], slips: {}, perfect: {}, urges: 0, week: null, saved: 0, later: 0,
   set: { sound: true, tilt: false }, sync: { key: null, seen: {}, at: 0 },
 });
 export let S = blank();
@@ -34,6 +34,12 @@ export function replaceAll(o) {
 // Back to the first day: list, ticks, marbles, settings and the key.
 export function wipe() { try { localStorage.removeItem(KEY); } catch {} S = blank(); }
 // The key stays on this phone: a backup may end up in a shared note.
+// Time for a new backup file: something to lose, and a week since the last one or the last "Not now".
+export const backupDue = () => {
+  if (S.sample || S.marbles.length < 10) return false;
+  const first = dateOf(S.marbles.reduce((a, m) => m.d < a ? m.d : a, today())).getTime();
+  return now() - Math.max(+S.saved || 0, +S.later || 0, first) > 7 * 864e5;
+};
 export const backup = () => JSON.stringify({ ...S, sync: { ...S.sync, key: null } });
 
 // ---------- days. A day ends at 4 in the morning, so a late evening still counts.

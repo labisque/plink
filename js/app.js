@@ -243,6 +243,8 @@ function render() {
     const b = el('button', { className: 'fold', 'aria-expanded': String(!!render.open), on: { click: () => { render.open = !render.open; body.hidden = !render.open; b.setAttribute('aria-expanded', String(render.open)); } } }, icon(RIGHT), `Later (${later.length})`);
     kids.push(b, body);
   }
+  if (D.backupDue()) kids.unshift(el('div', { className: 'nudge' }, el('p', {}, D.S.saved ? 'Your last backup is over a week old.' : 'Your marbles are only on this phone.'),
+    el('button', { on: { click: saveFile } }, 'Save a backup'), el('button', { className: 'dimB', on: { click: () => { D.S.later = D.now(); D.save(); render(); } } }, 'Not now')));
   if (D.S.sample) kids.push(el('p', { className: 'note' }, 'This is a sample list. ', el('button', { on: { click: () => { D.replaceAll({}); location.reload(); } } }, 'Start empty')));
   box.replaceChildren(...kids);
   $('date').textContent = fmt(D.today(), { weekday: 'long', day: 'numeric', month: 'long' });
@@ -455,13 +457,33 @@ const copy = async (text, ok, box) => {
   try { await navigator.clipboard.writeText(text); toast(ok); }
   catch { if (box) { box.value = text; box.select(); toast('Copy it from the box'); } else toast('Copying is not allowed here'); }
 };
+// A backup is a plain text file. On iPhone the share sheet offers "Save to Files", which can be iCloud Drive.
+async function saveFile() {
+  const name = `Plink backup ${D.today()}.txt`, text = D.backup(), done = () => { D.S.saved = D.now(); D.save(); render(); toast('Backup saved'); };
+  const file = new File([text], name, { type: 'text/plain' });
+  if (navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); done(); return true; }
+    catch (e) { if (e.name === 'AbortError') { toast('No backup saved'); return false; } }
+  }
+  if (!home) { copy(text, 'Files are not allowed here. Copied instead.'); return false; }
+  const a = el('a', { href: URL.createObjectURL(file), download: name });
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); done();
+  return true;
+}
+const openFile = () => {
+  const input = el('input', { type: 'file', accept: '.txt,.json,text/plain,application/json', on: { change: async () => {
+    const f = input.files[0]; input.value = '';
+    if (f) f.size > 2e7 ? toast('That file is too big to be a backup') : take(await f.text(), true);
+  } } });
+  return el('label', { className: 'big soft pick' }, 'Restore from file', input);
+};
 function danger() {
   const m = D.S.marbles.length, n = D.S.items.length;
   sheet(el('h2', {}, 'Reset Plink?'),
     el('p', { className: 'lead' }, `This deletes ${s_(n, 'item')} and ${s_(m, 'marble')} from this phone, with every tick and streak${D.S.sync.key ? ', and disconnects Claude' : ''}. It can’t be undone.`),
     D.S.sync.key && el('p', { className: 'lead' }, 'The list on GitHub stays. To get it back, connect again with your code.'),
     el('button', { className: 'big', css: { 'margin-top': 0 }, on: { click: shut } }, 'Keep everything'),
-    el('button', { className: 'big soft', on: { click: () => copy(D.backup(), 'Backup copied. Keep it in Notes.') } }, 'Copy a backup first'),
+    el('button', { className: 'big soft', on: { click: saveFile } }, 'Save a backup first'),
     el('button', { className: 'big warn', on: { click: reset } }, 'Delete everything'));
 }
 function restore(o) {
@@ -471,7 +493,7 @@ function restore(o) {
   sheet(el('h2', {}, 'Replace everything?'),
     el('p', { className: 'lead' }, `This backup has ${list(o)}. It replaces the ${list(D.S)} on this phone, with every tick and streak. It can’t be undone.`),
     el('button', { className: 'big', css: { 'margin-top': 0 }, on: { click: shut } }, 'Keep what I have'),
-    el('button', { className: 'big soft', on: { click: () => copy(D.backup(), 'Backup copied. Keep it in Notes.') } }, 'Copy a backup first'),
+    el('button', { className: 'big soft', on: { click: saveFile } }, 'Save a backup first'),
     el('button', { className: 'big warn', on: { click: go } }, 'Replace with the backup'));
 }
 let clearing = false;
@@ -501,13 +523,14 @@ function settings() {
     el('div', { className: 'two' }, el('button', { className: 'big', on: { click: async () => { if (!box.value.trim()) { try { box.value = await navigator.clipboard.readText(); } catch { box.focus(); return; } } take(box.value); } } }, 'Paste'),
       el('button', { className: 'big soft', css: { 'margin-top': '16px' }, on: { click: () => copy(D.forClaude(), 'Copied. Paste it to Claude.', box) } }, 'Copy for Claude')),
     key && el('button', { className: 'big soft', on: { click: () => fetchList(true) } }, 'Check for changes'),
-    el('p', { className: 'lab' }, 'Backup'),
-    el('button', { className: 'big soft', css: { 'margin-top': 0 }, on: { click: () => copy(D.backup(), 'Backup copied. Keep it in Notes.', box) } }, 'Copy everything'),
+    el('p', { className: 'lab' }, 'Backup', el('span', { className: 'when' }, D.S.saved ? `Last file ${new Date(+D.S.saved).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}` : 'No file saved yet')),
+    el('button', { className: 'big soft', css: { 'margin-top': 0 }, on: { click: async () => { if (await saveFile()) settings(); } } }, 'Save to a file'),
+    el('div', { className: 'two' }, openFile(), el('button', { className: 'big soft', on: { click: () => copy(D.backup(), 'Copied. Paste it somewhere safe.', box) } }, 'Copy as text')),
     el('p', { className: 'lab red' }, 'Danger zone'),
     el('button', { className: 'big soft red2', css: { 'margin-top': 0 }, on: { click: danger } }, 'Reset Plink'));
 }
 const told = r => { const p = [r.added && `${r.added} added`, r.changed && `${r.changed} changed`, r.removed && `${r.removed} removed`].filter(Boolean); return p.length ? 'From Claude: ' + p.join(', ') : ''; };
-async function take(text) {
+async function take(text, file) {
   text = text.trim();
   try {
     if (D.looksLikeKey(text)) { const r = await D.pull(text); if (D.S.sample) { D.S.sample = undefined; D.save(); } render(); shut(); toast(told(r) || 'Connected to Claude'); return; }
@@ -516,7 +539,7 @@ async function take(text) {
     if (!Array.isArray(o.items)) throw 0;
     for (const i of o.items) i.id ||= D.id();
     const r = D.merge(o, true); render(); shut(); toast(told(r) || 'Nothing new');
-  } catch (e) { toast(D.looksLikeKey(text) ? navigator.onLine ? 'That code does not open the list' : 'You need internet for this once' : 'That is not a code or a list from Claude'); }
+  } catch (e) { toast(D.looksLikeKey(text) ? navigator.onLine ? 'That code does not open the list' : 'You need internet for this once' : file ? 'That file is not a Plink backup' : 'That is not a code or a list from Claude'); }
 }
 async function fetchList(loud) {
   if (!D.S.sync.key) return;

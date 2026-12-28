@@ -111,6 +111,12 @@ section h2 { font: 700 15px/1 Unbounded, sans-serif; padding: 12px 20px 8px; let
 #bTilt { position: fixed; z-index: 6; right: 20px; bottom: calc(var(--pitH) - 56px); height: 44px; padding: 0 16px 0 12px; border-radius: 22px; background: #ffffff24; color: #fff; font-weight: 650; font-size: 15px; display: flex; align-items: center; gap: 7px; }
 #bTilt svg { width: 20px; height: 20px; }
 
+.nudge { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; margin: 0 20px 8px; padding: 10px 16px 4px; border-radius: 18px; background: var(--field); font-size: 15px; }
+.nudge p { flex: 1 0 100%; } .nudge button { font-weight: 700; min-height: 44px; } .nudge .dimB { color: var(--dim); font-weight: 600; }
+.full .nudge { background: #11111318; }
+.pick { display: grid; place-items: center; text-align: center; position: relative; cursor: pointer; } .pick input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.lab .when { color: var(--dim); font-weight: 500; }
+
 /* sheets */
 #shade { position: fixed; inset: 0; z-index: 29; background: #00000073; animation: fade .2s; }
 @keyframes fade { from { opacity: 0; } }

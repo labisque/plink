@@ -1,5 +1,5 @@
 // Keeps the whole app on the phone, so it opens with no internet. tools/list.mjs pack writes VERSION.
-const VERSION = 'plink-b2bd3c0028';
+const VERSION = 'plink-18f3cd7201';
 const FILES = ['./', 'index.html', 'style.css', 'manifest.webmanifest',
   'js/app.js', 'js/store.js', 'js/physics.js', 'js/marbles.js', 'js/sound.js', 'js/basics.js',
   'fonts/unbounded-latin.woff2', 'fonts/unbounded-cyrillic.woff2', 'fonts/onest-latin.woff2', 'fonts/onest-cyrillic.woff2',
