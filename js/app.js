@@ -33,6 +33,7 @@ const radius = m => m.k === 'steelie' ? 19 : m.k ? 21 : BASE[m.s || 2];
 
 function measure() {
   const all = $('glass'), pit = $('pit');
+  if (!pit.offsetHeight) return;
   W = all.offsetWidth; H = all.offsetHeight;       // not innerHeight: that can shrink with the keyboard
   dpr = Math.min(2.5, devicePixelRatio || 1);
   glass.size(W, H, dpr);
@@ -630,6 +631,9 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { ch
 D.onOtherTab(() => { world.bodies = []; shown = null; shut(); render(); pour(D.S.week || D.weekOf(D.today())); });
 setInterval(check, 30000);
 addEventListener('resize', measure);
+// iPhone reports the free strip at the bottom late, with no resize event: measure whenever the tray itself changes.
+if (window.ResizeObserver) { const ro = new ResizeObserver(() => measure()); ro.observe($('pit')); ro.observe($('glass')); }
+for (const t of [100, 500, 1000, 2500]) setTimeout(measure, t);
 
 async function start() {
   const kept = D.load();
