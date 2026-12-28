@@ -2,6 +2,7 @@
 // Reads and changes the encrypted list that the app on the phone picks up.
 //   PLINK_KEY=plink-... node tools/list.mjs show
 //   ... add  '{"kind":"build","title":"Read","tiny":"One page"}'      (one item, or an array)
+//   ... basics                                                     the everyday habits from js/basics.js
 //   ... edit <id> '{"title":"Read 10 pages"}'
 //   ... rm   <id> [<id> ...]
 //   ... adopt '<the JSON from "Copy for Claude">'    takes over items that were made on the phone
@@ -30,7 +31,7 @@ function write(doc, key) {
 const KINDS = ['build', 'break', 'once'], DAY = /^\d{4}-\d\d-\d\d$/;
 const RULES = {
   kind: v => KINDS.includes(v), title: v => typeof v === 'string' && v.trim() && v.length <= 140, tiny: v => typeof v === 'string' && v.length <= 120,
-  days: v => v === null || Array.isArray(v) && v.length && v.every(d => d >= 1 && d <= 7), times: v => Number.isInteger(v) && v >= 1 && v <= 20,
+  days: v => v === null || Array.isArray(v) && v.length && v.every(d => d >= 1 && d <= 7), times: v => Number.isInteger(v) && v >= 1 && v <= 30,
   size: v => [1, 2, 3].includes(v), color: v => Number.isInteger(v) && v >= 0 && v <= 7, when: v => v === null || v === 'later' || DAY.test(v),
   since: v => DAY.test(v), order: v => Number.isFinite(v),
 };
@@ -57,6 +58,9 @@ if (cmd === 'key') {
       valid(o); if (!o.title || !o.kind) die('An item needs a kind and a title.');
       const it = { id: randomBytes(4).toString('hex').slice(0, 6), rev: 1, ...o }; doc.items.push(it); console.log('added', it.id, it.title);
     }
+  } else if (cmd === 'basics') {
+    const { BASICS } = await import('../js/basics.js');
+    for (const b of BASICS) if (!doc.items.some(i => i.id === b.id)) { doc.items.push({ rev: 1, ...b }); console.log('added', b.id, b.title); }
   } else if (cmd === 'edit') { const it = get(args[0]); Object.assign(it, valid(json(args[1])), { rev: it.rev + 1 }); console.log('changed', it.id, it.title); }
   else if (cmd === 'rm') for (const id of args) { const it = get(id), i = doc.items.indexOf(it); doc.items[i] = { id, rev: it.rev + 1, deleted: true }; console.log('removed', id, it.title); }
   else if (cmd === 'adopt') {
@@ -67,6 +71,6 @@ if (cmd === 'key') {
       else if (!it.deleted && it.rev <= p.rev) Object.assign(it, f);
     }
     for (const it of live()) if (!o.items.some(p => p.id === it.id)) console.log('not on the phone (deleted there, or not picked up yet):', it.id, it.title);
-  } else if (cmd !== 'show') die('Commands: show, add, edit, rm, adopt, key, pack');
+  } else if (cmd !== 'show') die('Commands: show, add, basics, edit, rm, adopt, key, pack');
   if (cmd !== 'show') write(doc, key); else console.log(live().length ? live().map(i => JSON.stringify(i)).join('\n') : 'The list is empty.');
 }

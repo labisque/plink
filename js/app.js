@@ -2,6 +2,7 @@ import * as D from './store.js';
 import { World, turn, randomQuat } from './physics.js';
 import { Renderer, snapshot, look, COLORS, DAY_COLORS, FINDS } from './marbles.js';
 import * as A from './sound.js';
+import { BASICS } from './basics.js';
 
 const home = /(^|\.)github\.io$|^localhost$|^127\./.test(location.hostname);   // else it is the try-out page
 const $ = i => document.getElementById(i), root = document.documentElement;
@@ -11,7 +12,7 @@ const el = (tag, props = {}, ...kids) => {
   for (const [k, v] of Object.entries(props)) {
     if (k === 'on') for (const e in v) n.addEventListener(e, v[e]);
     else if (k === 'css') for (const p in v) n.style.setProperty(p, v[p]);
-    else if (k in n && k !== 'list') n[k] = v; else n.setAttribute(k, v);
+    else if (k in n && k !== 'list' && k !== 'switch') n[k] = v; else n.setAttribute(k, v);
   }
   n.append(...kids.flat().filter(x => x !== null && x !== false && x !== undefined));
   return n;
@@ -31,21 +32,23 @@ const BASE = { 1: 12.5, 2: 18, 3: 26 };
 const radius = m => m.k === 'steelie' ? 19 : m.k ? 21 : BASE[m.s || 2];
 
 function measure() {
-  W = innerWidth; H = innerHeight;
+  const all = $('glass'), pit = $('pit');
+  W = all.offsetWidth; H = all.offsetHeight;       // not innerHeight: that can shrink with the keyboard
   dpr = Math.min(2.5, devicePixelRatio || 1);
   glass.size(W, H, dpr);
   const c = $('water'); c.width = W * Math.min(2, dpr); c.height = H * Math.min(2, dpr);
-  pitTop = $('pit').offsetTop;
-  world.W = W; world.H = H; world.floor = H - 3; world.corner = Math.min(52, W * .13);
+  pitTop = pit.offsetTop;
+  world.x0 = pit.offsetLeft + 1; world.x1 = pit.offsetLeft + pit.offsetWidth - 1;
+  world.H = H; world.floor = pitTop + pit.offsetHeight - 2; world.corner = 42;
   const a = $('add');
   world.statics = [{ x: W / 2, y: a.offsetTop + a.offsetHeight / 2, r: a.offsetWidth / 2 + 1.5, add: true }];
-  for (const b of world.bodies) { b.x = Math.min(W - b.r, Math.max(b.r, b.x)); b.y = Math.min(world.floor - b.r, b.y); }
+  for (const b of world.bodies) { b.x = Math.min(world.x1 - b.r, Math.max(world.x0 + b.r, b.x)); b.y = Math.min(world.floor - b.r, b.y); }
   fit(); kick();
 }
 // Many marbles in one week get a little smaller, so that the pit never overflows.
 let scale = 1;
 function fit() {
-  const area = world.bodies.reduce((s, b) => s + (b.rec && !b.dying ? radius(b.rec) ** 2 * 4 : 0), 0), room = W * (H - pitTop) * .6;
+  const area = world.bodies.reduce((s, b) => s + (b.rec && !b.dying ? radius(b.rec) ** 2 * 4 : 0), 0), room = W * (world.floor - pitTop) * .62;
   scale = Math.min(1, Math.sqrt(room / Math.max(1, area)));
   for (const b of world.bodies) if (b.rec && !b.hold && !b.dying) b.want = radius(b.rec) * scale;
 }
@@ -166,7 +169,7 @@ function reveal(rec, x, y) {
   const n = $('found');
   n.replaceChildren(el('span', {}, f.name, el('small', {}, seen === FINDS.length ? 'All 16 found' : `${seen} of ${FINDS.length} rare marbles found`)));
   n.hidden = false; n.style.animation = 'none'; n.offsetHeight; n.style.animation = '';
-  setTimeout(() => { n.hidden = true; b.hold = null; b.sx = b.sy = 0; b.want = radius(rec) * scale; b.vy = -260; b.vx = (Math.random() - .5) * 200; setTimeout(() => { b.ghost = false; fit(); kick(); }, 260); kick(); }, 2100);
+  setTimeout(() => { n.hidden = true; if (b.dying) return; b.hold = null; b.sx = b.sy = 0; b.want = radius(rec) * scale; b.vy = -260; b.vx = (Math.random() - .5) * 200; setTimeout(() => { b.ghost = false; fit(); kick(); }, 260); kick(); }, 2100);
 }
 
 // ---------- the list
@@ -193,12 +196,14 @@ const rows = new Map();
 function rowFor(it) {
   const input = el('input', { type: 'checkbox', on: { change: () => press(it, li) } });
   input.setAttribute('switch', '');              // on iPhone a tap on this control gives a real haptic tick
+  const less = it.times > 1 ? el('label', { className: 'less', 'aria-label': `One less: ${it.title}` }, el('input', { type: 'checkbox', switch: '', on: { change: () => fewer(it, li) } }), icon('<path d="M6 12h12" stroke-width="3"/>')) : null;
   const ring = icon('<circle cx="12" cy="12" r="10.700" stroke-width="2.700"/>', 'ring');
   ring.firstChild.setAttribute('pathLength', '116');
   const li = el('div', { className: `row ${it.kind}`, css: { '--c': COLORS[it.color] } },
     el('span', { className: 'fill' }),
     el('label', { className: 'tap' }, input, el('span', { className: 'sock' }, it.times > 1 ? ring : null, icon(CHECK, 'ck'), it.times > 1 ? el('b') : null),
       el('span', { className: 'tx' }, el('strong', {}, it.title), el('small'))),
+    less,
     it.kind === 'break' ? el('button', { className: 'urgeB', on: { click: () => urge(it) } }, 'Urge') : null,
     el('button', { className: 'side', 'aria-label': `More about ${it.title}`, on: { click: () => it.kind === 'once' ? editor(it) : details(it) } }, icon(MORE)));
   rows.set(it.id, li);
@@ -208,7 +213,7 @@ function rowFor(it) {
 function sync(it, li) {
   const done = D.isDone(it), m = meta(it), small = li.querySelector('small');
   li.classList.toggle('done', done);
-  li.querySelector('input').checked = done;
+  li.querySelector('.tap input').checked = done;
   small.textContent = m; small.hidden = !m;
   if (it.times > 1) {
     const n = Math.min(it.times, D.count(it, D.today()));
@@ -216,6 +221,7 @@ function sync(it, li) {
     li.querySelector('.ring').style.opacity = n && !done ? 1 : 0;
     li.querySelector('.sock b').textContent = done ? '' : it.times - n;
     li.querySelector('.ck').style.position = 'absolute';
+    li.querySelector('.less').style.visibility = n ? '' : 'hidden';
   }
 }
 function render() {
@@ -225,7 +231,8 @@ function render() {
   const kids = [part('Build', v.build), part('Break', v.break), part('Once', v.once)].filter(Boolean);
   if (!D.S.items.length) kids.push(el('div', { className: 'empty' },
     el('p', {}, 'Nothing here yet. Tell Claude what you want to do more, do less and get done, or tap +.'),
-    el('button', { className: 'big', on: { click: settings } }, 'Connect to Claude')));
+    el('button', { className: 'big', on: { click: basics } }, 'Add the basics'),
+    D.S.sync.key ? null : el('button', { className: 'big soft', on: { click: settings } }, 'Connect to Claude')));
   if (later.length) {
     const body = el('div', { hidden: !render.open }, later.map(it => el('div', { className: 'row once' }, el('label', { className: 'tap', on: { click: e => { e.preventDefault(); it.when = null; it.created = D.today(); D.save(); A.unlock(); A.tap(); render(); toast('Moved to today'); } } },
       el('span', { className: 'sock' }, icon('<path d="M12 19V6M6 11l6-6 6 6" style="stroke:currentColor;stroke-dasharray:none"/>')), el('span', { className: 'tx' }, el('strong', {}, it.title), el('small', {}, it.when === 'later' ? 'No date' : fmt(it.when, { weekday: 'short', day: 'numeric', month: 'short' })))),
@@ -237,6 +244,13 @@ function render() {
   box.replaceChildren(...kids);
   $('date').textContent = fmt(D.today(), { weekday: 'long', day: 'numeric', month: 'long' });
   theme(); hero(true);
+}
+function basics() {
+  A.unlock();
+  for (const b of BASICS) if (!D.byId(b.id)) D.make(b);
+  D.save(); render(); A.tick(.5, 1);
+  [...rows.values()].forEach((li, i) => { li.style.animationDelay = i * 45 + 'ms'; li.style.animationFillMode = 'backwards'; li.classList.add('in'); });
+  toast('Added. Change or delete any of them with the dots.');
 }
 const thisWeek = () => D.S.marbles.filter(m => D.weekOf(m.d) === D.weekOf(D.today())).length;
 let shown = null;
@@ -258,9 +272,19 @@ function hero(still) {
 function press(it, li) {
   A.unlock();
   const was = D.isDone(it);
+  if (was && it.times > 1) {                     // full: one tap more must not take one away
+    sync(it, li); A.tap();
+    li.querySelector('.less').animate([{ transform: 'none' }, { transform: 'scale(1.35)' }, { transform: 'none' }], 260);
+    return;
+  }
   if (was) { back(D.untick(it)); A.untick(); }
   else drop(it, li, D.tick(it));
   after(it, li, was);
+}
+function fewer(it, li) {
+  A.unlock();
+  if (!D.count(it, D.today())) return;
+  back(D.untick(it)); A.untick(); after(it, li, true);
 }
 function drop(it, li, rec) {
   const r = li?.querySelector('.sock').getBoundingClientRect(), x = r ? r.left + r.width / 2 : W / 2, y = r ? r.top + r.height / 2 : 0;
@@ -270,7 +294,8 @@ function drop(it, li, rec) {
 }
 function back(rec) {
   const b = rec && world.bodies.find(b => b.rec === rec);
-  if (b) { b.dying = true; b.ghost = true; b.want = 0; b.vy = -260; }
+  if (b?.hold) $('found').hidden = true;                 // undone while it was still being shown
+  if (b) { b.dying = true; b.ghost = true; b.hold = b.grab = null; b.want = 0; b.vy = -260; }
   fit(); kick();
 }
 function after(it, li, was) {
@@ -292,13 +317,39 @@ function sheet(...kids) {
   s.scrollTop = 0; s.style.transform = '';
 }
 function shut() { $('sheet').hidden = true; $('shade').hidden = true; document.activeElement?.blur(); }
+// Keep the sheet inside what the keyboard leaves free, and the field that is being typed in inside the sheet.
+const view = window.visualViewport;
+function place(h, shift) {
+  const s = $('sheet'), full = $('glass').offsetHeight, up = full - h > 120;
+  root.classList.toggle('typing', up);
+  root.style.setProperty('--seen', shift + 'px');
+  s.style.bottom = Math.max(0, full - h - shift) + 'px';
+  s.style.maxHeight = up ? h - 8 + 'px' : '';
+  const f = document.activeElement;
+  if (up && s.contains(f) && f.matches('input,textarea')) {
+    const a = s.getBoundingClientRect(), b = f.getBoundingClientRect(), foot = s.querySelector('.foot')?.offsetHeight || 0;
+    if (b.bottom > a.bottom - foot - 14) s.scrollTop += b.bottom - a.bottom + foot + 14;
+    else if (b.top < a.top + 40) s.scrollTop -= a.top + 40 - b.top;
+  }
+  return up;
+}
+let rising = 0;
+function follow() {
+  if (!view || view.scale > 1.01) return;
+  if (performance.now() < rising && $('glass').offsetHeight - view.height <= 120) return;      // the keyboard is on its way
+  if (place(view.height, view.offsetTop)) D.S.set.free = Math.round(view.height);
+}
+// The size it had last time is used at once, so that the phone has no reason to push the page up.
+function ahead() { if (view && D.S.set.free && navigator.maxTouchPoints) { rising = performance.now() + 750; place(D.S.set.free, 0); setTimeout(follow, 800); } }
+view?.addEventListener('resize', follow); view?.addEventListener('scroll', follow);
+$('sheet').addEventListener('focusin', () => { setTimeout(follow, 60); setTimeout(follow, 400); });
+$('sheet').addEventListener('focusout', () => setTimeout(() => { if (!document.activeElement?.matches('input,textarea')) { scrollTo(0, 0); follow(); } }, 80));
 $('shade').addEventListener('click', shut);
 addEventListener('keydown', e => { if (e.key === 'Escape') { shut(); $('shelf').hidden = true; } });
 { let y0 = null; const s = $('sheet');
   s.addEventListener('touchstart', e => { y0 = s.scrollTop <= 0 ? e.touches[0].clientY : null; }, { passive: true });
   s.addEventListener('touchmove', e => { if (y0 !== null) { const d = e.touches[0].clientY - y0; if (d > 0) s.style.transform = `translateY(${d}px)`; } }, { passive: true });
   s.addEventListener('touchend', e => { if (y0 !== null) { const d = e.changedTouches[0].clientY - y0; if (d > 110) shut(); else { s.style.transition = 'transform .25s'; s.style.transform = ''; setTimeout(() => s.style.transition = '', 260); } } y0 = null; }); }
-window.visualViewport?.addEventListener('resize', () => { const v = visualViewport; $('sheet').style.bottom = Math.max(0, innerHeight - v.height - v.offsetTop) + 'px'; });
 
 const seg = (opts, val, set, many) => {
   const b = opts.map(([v, t, name]) => el('button', { type: 'button', 'aria-label': name || t, 'aria-pressed': String(many ? val.includes(v) : val === v), on: { click: () => {
@@ -309,6 +360,19 @@ const seg = (opts, val, set, many) => {
   return el('div', { className: 'seg' }, b);
 };
 
+function times(d) {
+  const few = [1, 2, 3, 4, 6, 8], box = el('input', { className: 'num', inputMode: 'numeric', pattern: '[0-9]*', maxLength: 2, placeholder: 'Other', 'aria-label': 'Another number', value: few.includes(d.times) ? '' : d.times });
+  const s = seg(few.map(n => [n, String(n)]), d.times, v => { d.times = v; box.value = ''; mark(); });
+  const mark = () => box.setAttribute('aria-pressed', String(!!box.value));
+  box.addEventListener('input', () => {
+    box.value = box.value.replace(/\D/g, '').replace(/^0+/, '');
+    if (+box.value > D.MOST) { box.value = D.MOST; toast(`${D.MOST} a day at most`); }
+    d.times = +box.value || 1; mark();
+    s.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-pressed', String(!box.value && few[i] === d.times)));
+  });
+  s.append(box); s.classList.add('seven'); mark();
+  return s;
+}
 function editor(it) {
   const fresh = !it, d = it ? { ...it } : { kind: editor.last || 'once', title: '', days: null, times: 1, size: 2, tiny: '', when: null, color: null, since: D.today() };
   const rest = el('div'), title = el('textarea', { className: 'field', rows: 1, placeholder: 'What is it?', value: d.title, 'aria-label': 'What is it?', enterKeyHint: fresh ? 'done' : 'done', on: {
@@ -320,7 +384,7 @@ function editor(it) {
     rest.replaceChildren(...[
       k === 'once' && [el('p', { className: 'lab' }, 'When'), seg([['now', 'Today'], ['tm', 'Tomorrow'], ['later', 'Later']], when, v => { d.when = v === 'now' ? null : v === 'tm' ? tm : 'later'; })],
       k === 'build' && [el('p', { className: 'lab' }, 'Days'), seg(DAYS.map((n, i) => [i + 1, n[0], n]), d.days || all, v => { d.days = v.length ? v : all; }, true),
-        el('p', { className: 'lab' }, 'Times a day'), seg([1, 2, 3, 4, 6, 8].map(n => [n, String(n)]), d.times, v => { d.times = v; }),
+        el('p', { className: 'lab' }, 'Times a day'), times(d),
         el('p', { className: 'lab' }, 'Tiny version, for bad days'), el('input', { className: 'field sm', placeholder: 'One page, one push-up', value: d.tiny, 'aria-label': 'Tiny version', on: { input: e => { d.tiny = e.target.value; } } })],
       k === 'break' && [el('p', { className: 'lab' }, 'Clear since'), el('input', { className: 'field sm', type: 'date', max: D.today(), value: d.since, 'aria-label': 'Clear since', on: { input: e => { if (e.target.value) d.since = e.target.value; } } })],
       k !== 'break' && [el('p', { className: 'lab' }, 'How big a deal'), seg([[1, 'Small'], [2, 'Normal'], [3, 'Huge']], d.size, v => { d.size = v; })],
@@ -344,10 +408,10 @@ function editor(it) {
   extra();
   sheet(!fresh && el('h2', {}, 'Edit'), title,
     el('p', { className: 'lab' }, 'What kind'), seg([['build', 'Build'], ['break', 'Break'], ['once', 'Once']], d.kind, v => { d.kind = v; extra(); }), rest,
-    el('button', { className: 'big', on: { click: keep } }, fresh ? 'Add' : 'Save'),
+    el('div', { className: 'foot' }, el('button', { className: 'big', on: { click: keep } }, fresh ? 'Add' : 'Save')),
     !fresh && el('div', { className: 'two' }, el('button', { className: 'big soft', on: { click: () => move(-1) } }, 'Move up'), el('button', { className: 'big soft', on: { click: () => move(1) } }, 'Move down')),
     !fresh && el('button', { className: 'big red', on: { click: e => { if (!sure) { sure = true; e.target.textContent = 'Tap again to delete'; return; } D.drop(it.id); D.save(); render(); shut(); } } }, 'Delete'));
-  if (fresh) title.focus({ preventScroll: true });
+  if (fresh) { ahead(); title.focus({ preventScroll: true }); }
 }
 
 function bits(it, n) {
@@ -365,8 +429,8 @@ function details(it) {
     const day = D.plus(t, i - 6), e = D.entry(day, it.id), ok = D.count(it, day) >= it.times;
     return el('button', { className: ok ? 'on' : e ? 'half' : '', 'aria-label': `${fmt(day, { weekday: 'long' })}, ${ok ? 'done' : 'not done'}`, on: { click: () => {
       A.unlock();
-      if (ok) back(D.untick(it, day));
-      else { const m = D.tick(it, { day }); if (D.weekOf(day) === D.weekOf(t)) put(m, { x: W * (.2 + .6 * Math.random()), y: -20, vy: 300 }); else D.save(); A.tick(D.share(), 1); }
+      if (ok) while (D.count(it, day)) back(D.untick(it, day));
+      else { for (let n = 0; D.count(it, day) < it.times; n++) { const m = D.tick(it, { day }); if (D.weekOf(day) === D.weekOf(t)) put(m, { x: W * (.2 + .6 * Math.random()), y: -20 - n * 40, vy: 300 }); } A.tick(D.share(), 1); }
       if (it.created > day) { it.created = day; D.save(); }
       render(); after(it, null, day !== t || ok); details(it);
     } } }, el('i'), DAYS[D.weekday(day) - 1]);
@@ -465,7 +529,7 @@ addEventListener('contextmenu', e => { if (!e.target.closest('textarea,input')) 
 
 // ---------- the shelf
 function jar(list, w, h) {
-  const j = new World(); j.W = w; j.H = h; j.floor = h - 4; j.corner = 30;
+  const j = new World(); j.x1 = w; j.H = h; j.floor = h - 4; j.corner = 30;
   const k = Math.min(.8, Math.sqrt(w * h * .62 / list.reduce((s, m) => s + radius(m) ** 2 * 4, 1)));
   list.forEach((m, i) => j.add({ x: 20 + (i * 37) % (w - 40), y: h - 20 - i * 9, r: radius(m) * k, look: look(m) }));
   for (let i = 0; i < 260 && !j.asleep; i++) j.step(1 / 60);
@@ -501,7 +565,7 @@ addEventListener('pointerdown', () => A.unlock(), { capture: true, passive: true
 
 function pour(week) {
   const list = D.S.marbles.filter(m => D.weekOf(m.d) === week);
-  list.forEach((rec, i) => world.add({ rec, look: look(rec), r: radius(rec), heavy: rec.k === 'steelie' || rec.k === 'gold' ? 3 : 1, x: 24 + Math.random() * (W - 48), y: calm ? H - 40 - i * 6 : -30 - i * 15 }));
+  list.forEach((rec, i) => world.add({ rec, look: look(rec), r: radius(rec), heavy: rec.k === 'steelie' || rec.k === 'gold' ? 3 : 1, x: 34 + Math.random() * (W - 68), y: calm ? world.floor - 40 - i * 6 : -30 - i * 15 }));
   fit(); for (const b of world.bodies) b.r = b.want || b.r;
   if (calm) for (let i = 0; i < 300 && !world.asleep; i++) world.step(1 / 60);
   kick();

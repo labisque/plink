@@ -6,9 +6,10 @@ export class World {
   constructor() {
     this.bodies = [];
     this.statics = [];          // round obstacles: {x, y, r}
-    this.W = 390; this.H = 844;
+    this.x0 = 0; this.x1 = 390; // left and right wall
+    this.H = 844;
     this.floor = 844;
-    this.corner = 48;           // the screen's own round corners
+    this.corner = 48;           // its round lower corners
     this.g = 2500;
     this.gx = 0; this.gy = 1;   // direction of gravity, changed by tilting the phone
     this.open = false;          // the trap door
@@ -101,7 +102,7 @@ export class World {
     }
 
     // the "+" button and the walls
-    const C = this.corner, W = this.W, F = this.floor;
+    const C = this.corner, L = this.x0, R = this.x1, F = this.floor;
     for (const b of B) {
       if (b.hold) continue;
       if (!b.ghost) for (const s of this.statics) {
@@ -110,13 +111,13 @@ export class World {
         const d = Math.sqrt(d2);
         this.wall(contacts, b, dx / d, dy / d, R - d, s);
       }
-      if (b.x < b.r) this.wall(contacts, b, 1, 0, b.r - b.x);
-      if (b.x > W - b.r) this.wall(contacts, b, -1, 0, b.x - W + b.r);
+      if (b.x < L + b.r) this.wall(contacts, b, 1, 0, L + b.r - b.x);
+      if (b.x > R - b.r) this.wall(contacts, b, -1, 0, b.x - R + b.r);
       if (this.gy < 0 && b.y < b.r) this.wall(contacts, b, 0, 1, b.r - b.y);
       if (this.open) continue;
       if (b.y > F - b.r) this.wall(contacts, b, 0, -1, b.y - F + b.r);
-      if (b.y > F - C && (b.x < C || b.x > W - C) && b.r < C) {
-        const cx = b.x < C ? C : W - C, cy = F - C, dx = cx - b.x, dy = cy - b.y, d = Math.hypot(dx, dy);
+      if (b.y > F - C && (b.x < L + C || b.x > R - C) && b.r < C) {
+        const cx = b.x < L + C ? L + C : R - C, cy = F - C, dx = cx - b.x, dy = cy - b.y, d = Math.hypot(dx, dy);
         if (d > C - b.r && d > 0) this.wall(contacts, b, dx / d, dy / d, d - C + b.r);
       }
     }

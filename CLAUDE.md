@@ -17,7 +17,7 @@ Fields of an item:
 | `title` | short, in the person's own words and language |
 | `tiny` | `build`: a version so small that it is possible on the worst day. Suggest one |
 | `days` | `build`: 1 is Monday, 7 is Sunday. Leave out for every day |
-| `times` | `build`: times a day, 1 to 20 |
+| `times` | `build`: times a day, 1 to 30 |
 | `since` | `break`: the first clear day, `YYYY-MM-DD` |
 | `when` | `once`: a date, `"later"` for no date, or leave out for today |
 | `size` | 1 small, 2 normal, 3 huge. The marble has that size |
@@ -26,7 +26,7 @@ Fields of an item:
 You cannot see ticks. If the person wants advice on how it goes, ask for the text from Settings, "Copy for Claude", and run `adopt` with it. That also takes over items that they added on the phone.
 
 ## Changing the app
-- `js/physics.js` the marbles' motion, `js/marbles.js` the glass shader and the 16 rare marbles, `js/sound.js` sounds made in code, `js/store.js` data and rules, `js/app.js` the screen.
+- `js/physics.js` the marbles' motion, `js/marbles.js` the glass shader and the 16 rare marbles, `js/sound.js` sounds made in code, `js/store.js` data and rules, `js/app.js` the screen, `js/basics.js` the starter list.
 - No build step and no libraries. After any change run `node tools/list.mjs pack`, or phones keep the old version.
 - Keep what is stored readable: never rename a field of `S` in `store.js` without converting the old one.
 - A day ends at 4 in the morning. A run survives one missed day and ends after two in a row. A slip never takes marbles away.

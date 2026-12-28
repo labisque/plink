@@ -50,9 +50,10 @@ export function make(o) {
   S.items.push(it);
   return it;
 }
+export const MOST = 30;                                                  // times a day
 const FIELDS = {
   id: String, kind: v => ['build', 'break', 'once'].includes(v) ? v : 'build', title: v => String(v).slice(0, 140),
-  color: v => ((v | 0) % 8 + 8) % 8, times: v => Math.min(20, Math.max(1, v | 0)), size: v => Math.min(3, Math.max(1, v | 0)),
+  color: v => ((v | 0) % 8 + 8) % 8, times: v => Math.min(MOST, Math.max(1, v | 0)), size: v => Math.min(3, Math.max(1, v | 0)),
   tiny: v => String(v || '').slice(0, 120), order: Number,
   days: v => Array.isArray(v) && v.length && v.length < 7 ? [...new Set(v.map(Number))].filter(d => d >= 1 && d <= 7).sort() : null,
   when: v => v === 'later' || /^\d{4}-\d\d-\d\d$/.test(v) ? v : null,
@@ -95,8 +96,8 @@ export function tick(it, { day = today(), tiny = false } = {}) {
   e.n = tiny ? it.times : e.n + 1;
   if (tiny) e.tiny = 1; else delete e.tiny;
   if (it.kind === 'once') it.done = day;
-  const lucky = day === today() && Math.random() < 1 / 11;
-  const m = give({ d: day, i: it.id, c: it.color, s: tiny ? 1 : it.times > 1 ? 1 : it.size, k: lucky ? rare() : 0 });
+  const h = chance(day + it.id + e.n), lucky = day === today() && h % (11 * it.times) === 0;
+  const m = give({ d: day, i: it.id, c: it.color, s: tiny ? 1 : it.times > 1 ? 1 : it.size, k: lucky ? rare(h) : 0 });
   save();
   return m;
 }
@@ -112,11 +113,13 @@ export function untick(it, day = today()) {
   save();
   return m;
 }
+// The luck of a tick is fixed for the day: undo and tick again gives the same marble back.
+function chance(text) { let h = 2166136261; for (const c of text) h = Math.imul(h ^ c.charCodeAt(0), 16777619); h ^= h >>> 13; return Math.imul(h, 1540483477) >>> 1; }
 // New finds come first, repeats only once the collection is full.
-export function rare() {
+export function rare(h = Math.floor(Math.random() * 1e9)) {
   const have = new Set(S.marbles.map(m => m.k).filter(Boolean)), rest = FINDS.filter(f => !have.has(f.id) && f.id !== 'steelie');
   const pool = rest.length ? rest : FINDS;
-  return pool[Math.floor(Math.random() * pool.length)].id;
+  return pool[(h >>> 7) % pool.length].id;
 }
 export function slip(it) {
   (S.slips[it.id] ||= []).push(now());
