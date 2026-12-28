@@ -1,0 +1,539 @@
+import * as D from './store.js';
+import { World, turn, randomQuat } from './physics.js';
+import { Renderer, snapshot, look, COLORS, DAY_COLORS, FINDS } from './marbles.js';
+import * as A from './sound.js';
+
+const home = /(^|\.)github\.io$|^localhost$|^127\./.test(location.hostname);   // else it is the try-out page
+const $ = i => document.getElementById(i), root = document.documentElement;
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const el = (tag, props = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'on') for (const e in v) n.addEventListener(e, v[e]);
+    else if (k === 'css') for (const p in v) n.style.setProperty(p, v[p]);
+    else if (k in n && k !== 'list') n[k] = v; else n.setAttribute(k, v);
+  }
+  n.append(...kids.flat().filter(x => x !== null && x !== false && x !== undefined));
+  return n;
+};
+const icon = (d, cls = '') => { const s = el('span'); s.innerHTML = `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`; return s.firstChild; };   // fixed drawings only
+const CHECK = '<path d="M5 12.500l4.700 4.700L19 7.500"/>', MORE = '<path d="M5.500 12h.01M12 12h.01M18.500 12h.01" stroke-width="3.600"/>', CLOSE = '<path d="M6 6l12 12M18 6L6 18"/>', RIGHT = '<path d="M9 5l7 7-7 7"/>';
+const s_ = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+const fmt = (day, o) => D.dateOf(day).toLocaleDateString('en-GB', o);
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+// ---------- the pit
+const world = new World(), glass = new Renderer($('glass'));
+glass.onRestore = () => kick();
+const water = $('water').getContext('2d');
+let W = 0, H = 0, pitTop = 0, dpr = 1, running = false, before = 0, flooding = null, held = null;
+const BASE = { 1: 12.5, 2: 18, 3: 26 };
+const radius = m => m.k === 'steelie' ? 19 : m.k ? 21 : BASE[m.s || 2];
+
+function measure() {
+  W = innerWidth; H = innerHeight;
+  dpr = Math.min(2.5, devicePixelRatio || 1);
+  glass.size(W, H, dpr);
+  const c = $('water'); c.width = W * Math.min(2, dpr); c.height = H * Math.min(2, dpr);
+  pitTop = $('pit').offsetTop;
+  world.W = W; world.H = H; world.floor = H - 3; world.corner = Math.min(52, W * .13);
+  const a = $('add');
+  world.statics = [{ x: W / 2, y: a.offsetTop + a.offsetHeight / 2, r: a.offsetWidth / 2 + 1.5, add: true }];
+  for (const b of world.bodies) { b.x = Math.min(W - b.r, Math.max(b.r, b.x)); b.y = Math.min(world.floor - b.r, b.y); }
+  fit(); kick();
+}
+// Many marbles in one week get a little smaller, so that the pit never overflows.
+let scale = 1;
+function fit() {
+  const area = world.bodies.reduce((s, b) => s + (b.rec && !b.dying ? radius(b.rec) ** 2 * 4 : 0), 0), room = W * (H - pitTop) * .6;
+  scale = Math.min(1, Math.sqrt(room / Math.max(1, area)));
+  for (const b of world.bodies) if (b.rec && !b.hold && !b.dying) b.want = radius(b.rec) * scale;
+}
+function put(rec, o) {
+  const b = world.add({ rec, look: look(rec), r: radius(rec) * scale, heavy: rec.k === 'steelie' || rec.k === 'gold' ? 3 : 1, ...o });
+  fit(); kick();
+  return b;
+}
+world.onHit = (v, a, b, s) => {
+  if (s?.add && v > 260) { const n = $('add'); n.classList.add('hit'); setTimeout(() => n.classList.remove('hit'), 90); }
+  if (b.y > -20) A.clink(v, Math.min(a ? a.r : 40, b.r), !a, b.rec?.k === 'steelie' || a?.rec?.k === 'steelie');
+};
+
+function kick() { world.wake(); if (!running) { running = true; before = performance.now(); requestAnimationFrame(frame); } }
+function frame(t) {
+  const dt = Math.min(.034, Math.max(.001, (t - before) / 1000));
+  before = t;
+  if (flooding) flow(dt);
+  world.step(dt);
+  for (const b of world.bodies) if (b.dying && b.r < 2) world.remove(b);
+  paint(dt);
+  if (world.asleep && !flooding && !held) { running = false; return; }
+  requestAnimationFrame(frame);
+}
+function paint(dt) {
+  const list = [];
+  held?.step(dt);                                  // the last step ends the hold
+  if (held) list.push(held.draw());
+  else for (const b of world.bodies) {
+    if (b.y < -60) continue;
+    const deep = root.classList.contains('wet') ? 0 : Math.min(1, Math.max(0, (b.y - pitTop) / 40));
+    list.push({ x: b.x, y: b.y, r: b.r, q: b.q, look: b.look, glow: deep * .3 });
+  }
+  list.sort((a, b) => a.r - b.r);
+  glass.draw(list);
+}
+
+// poke, grab and throw
+let finger = null;
+$('pit').addEventListener('pointerdown', e => {
+  A.unlock();
+  let near = null, best = 46;
+  for (const b of world.bodies) { const d = Math.hypot(b.x - e.clientX, b.y - e.clientY) - b.r; if (d < best) { best = d; near = b; } }
+  if (near) { finger = near; near.grab = { x: e.clientX, y: e.clientY }; $('pit').setPointerCapture(e.pointerId); }
+  kick();
+});
+$('pit').addEventListener('pointermove', e => { if (finger) { finger.grab = { x: e.clientX, y: e.clientY }; world.wake(); } });
+for (const n of ['pointerup', 'pointercancel']) $('pit').addEventListener(n, () => { if (finger) finger.grab = null; finger = null; });
+
+// tilt
+function onTilt(e) {
+  const a = e.accelerationIncludingGravity;
+  if (!a || a.x === null) return;
+  const turned = screen.orientation?.angle === 90 || screen.orientation?.angle === 270;
+  if (turned) return;
+  const gx = a.x / 9.8, gy = -a.y / 9.8;
+  if (Math.hypot(gx - world.gx, gy - world.gy) > .05) { world.gx = Math.max(-1.6, Math.min(1.6, gx)); world.gy = Math.max(-1.6, Math.min(1.6, gy)); kick(); }
+}
+async function tilt(on) {
+  removeEventListener('devicemotion', onTilt);
+  world.gx = 0; world.gy = 1; kick();
+  if (!on) return true;
+  try {
+    if (typeof DeviceMotionEvent === 'undefined') return false;
+    if (DeviceMotionEvent.requestPermission && await DeviceMotionEvent.requestPermission() !== 'granted') return false;
+    addEventListener('devicemotion', onTilt);
+    return true;
+  } catch { return false; }
+}
+
+// ---------- the flood, when all is done
+function flood() {
+  if (calm) { root.classList.add('full'); hero(); reward(); return; }
+  flooding = { t: 0, bubbles: Array.from({ length: 26 }, () => ({ x: Math.random() * W, y: H + Math.random() * H * .9, r: 2 + Math.random() * 7, s: 90 + Math.random() * 190 })) };
+  A.flood(); kick();
+  $('scroll').scrollTo({ top: 0, behavior: 'smooth' });
+}
+const ease = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+function flow(dt) {
+  const f = flooding, t = f.t += dt, top = H * .2, k = Math.min(2, dpr);
+  const level = t < 2.1 ? H + 20 - (H + 20 - top) * ease(t / 2.1) : t < 2.5 ? top : top - (top + 90) * ease(Math.min(1, (t - 2.5) / .5));
+  const amp = 16 * Math.min(1, t * 2);
+  const wave = (x, o = 0) => level + amp * (Math.sin(x / 58 + t * 5.200 + o) * .7 + Math.sin(x / 31 - t * 6.700 + o * 2) * .35) + (x / W - .5) * 46 * Math.sin(t * 3.100 + 1) * Math.exp(-t * .6);
+  world.surface = t < 2.6 ? wave : null;
+  if (level < H * .34) root.classList.add('wet');
+  water.setTransform(k, 0, 0, k, 0, 0);
+  water.clearRect(0, 0, W, H);
+  const body = (o, lift, alpha) => {
+    water.globalAlpha = alpha; water.beginPath(); water.moveTo(0, H);
+    for (let x = 0; x <= W + 8; x += 8) water.lineTo(x, wave(x, o) - lift);
+    water.lineTo(W, H); water.fill();
+  };
+  water.fillStyle = f.color ||= dayColor();
+  body(2.4, 20, .4); body(0, 0, 1);
+  water.fillStyle = '#fff'; water.globalAlpha = .38;
+  for (const b of f.bubbles) {
+    b.y -= b.s * dt; b.x += Math.sin(t * 4 + b.r) * 16 * dt;
+    if (b.y > wave(b.x) + b.r) { water.beginPath(); water.arc(b.x, b.y, b.r, 0, 7); water.fill(); }
+  }
+  water.globalAlpha = 1;
+  if (t > 3.05) {
+    flooding = null; world.surface = null;
+    const pit = $('pit'); pit.classList.add('down');
+    root.classList.add('full'); root.classList.remove('wet');
+    water.clearRect(0, 0, W, H); hero(); theme();
+    pit.offsetHeight; pit.classList.remove('down');
+    setTimeout(reward, 1250);
+  }
+}
+function reward() { reveal(D.give({ k: D.rare() }), W / 2, H + 40); D.save(); hero(); }
+
+// A rare marble comes to the middle, shows itself, then drops in with the others.
+function reveal(rec, x, y) {
+  const f = FINDS.find(f => f.id === rec.k), seen = new Set(D.S.marbles.map(m => m.k).filter(Boolean)).size;
+  const b = put(rec, { x, y, ghost: true });
+  b.hold = { x: W / 2, y: H * .38 }; b.want = Math.min(112, W * .28); b.sx = .9; b.sy = 2.1;
+  A.find();
+  const n = $('found');
+  n.replaceChildren(el('span', {}, f.name, el('small', {}, seen === FINDS.length ? 'All 16 found' : `${seen} of ${FINDS.length} rare marbles found`)));
+  n.hidden = false; n.style.animation = 'none'; n.offsetHeight; n.style.animation = '';
+  setTimeout(() => { n.hidden = true; b.hold = null; b.sx = b.sy = 0; b.want = radius(rec) * scale; b.vy = -260; b.vx = (Math.random() - .5) * 200; setTimeout(() => { b.ghost = false; fit(); kick(); }, 260); kick(); }, 2100);
+}
+
+// ---------- the list
+const dayColor = () => DAY_COLORS[D.dateOf(D.today()).getDay()];
+function theme() {
+  root.style.setProperty('--day', dayColor());
+  root.classList.toggle('full', !!D.S.perfect[D.today()] && !flooding);
+  document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.body).backgroundColor;
+}
+function meta(it) {
+  const p = [], done = D.isDone(it);
+  if (it.kind === 'build') {
+    const r = D.run(it);
+    if (it.times > 1) p.push(`${Math.min(it.times, D.count(it, D.today()))} of ${it.times}`);
+    if (r.now > 1) p.push(`${r.now} in a row`);
+    if (D.entry(D.today(), it.id)?.tiny) p.push('tiny version');
+    else if (it.tiny && !done) p.push(`or just ${it.tiny.charAt(0).toLowerCase() + it.tiny.slice(1)}`);
+    else if (it.days && p.length < 2) p.push(it.days.map(d => DAYS[d - 1]).join(', '));
+  } else if (it.kind === 'break') p.push(D.clear(it) ? `${s_(D.clear(it), 'day')} clear` : 'Day one');
+  else { const n = D.between(it.when || it.created, D.today()); if (n > 0 && !done) p.push(`waiting ${s_(n, 'day')}`); }
+  return p.join(' · ');
+}
+const rows = new Map();
+function rowFor(it) {
+  const input = el('input', { type: 'checkbox', on: { change: () => press(it, li) } });
+  input.setAttribute('switch', '');              // on iPhone a tap on this control gives a real haptic tick
+  const ring = icon('<circle cx="12" cy="12" r="10.700" stroke-width="2.700"/>', 'ring');
+  ring.firstChild.setAttribute('pathLength', '116');
+  const li = el('div', { className: `row ${it.kind}`, css: { '--c': COLORS[it.color] } },
+    el('span', { className: 'fill' }),
+    el('label', { className: 'tap' }, input, el('span', { className: 'sock' }, it.times > 1 ? ring : null, icon(CHECK, 'ck'), it.times > 1 ? el('b') : null),
+      el('span', { className: 'tx' }, el('strong', {}, it.title), el('small'))),
+    it.kind === 'break' ? el('button', { className: 'urgeB', on: { click: () => urge(it) } }, 'Urge') : null,
+    el('button', { className: 'side', 'aria-label': `More about ${it.title}`, on: { click: () => it.kind === 'once' ? editor(it) : details(it) } }, icon(MORE)));
+  rows.set(it.id, li);
+  sync(it, li);
+  return li;
+}
+function sync(it, li) {
+  const done = D.isDone(it), m = meta(it), small = li.querySelector('small');
+  li.classList.toggle('done', done);
+  li.querySelector('input').checked = done;
+  small.textContent = m; small.hidden = !m;
+  if (it.times > 1) {
+    const n = Math.min(it.times, D.count(it, D.today()));
+    li.querySelector('.ring').style.strokeDashoffset = done ? 116 : 116 * (1 - n / it.times);
+    li.querySelector('.ring').style.opacity = n && !done ? 1 : 0;
+    li.querySelector('.sock b').textContent = done ? '' : it.times - n;
+    li.querySelector('.ck').style.position = 'absolute';
+  }
+}
+function render() {
+  const v = D.visible(), box = $('list'), later = D.later();
+  rows.clear();
+  const part = (name, items) => items.length ? el('section', {}, el('h2', {}, name), items.map(rowFor)) : null;
+  const kids = [part('Build', v.build), part('Break', v.break), part('Once', v.once)].filter(Boolean);
+  if (!D.S.items.length) kids.push(el('div', { className: 'empty' },
+    el('p', {}, 'Nothing here yet. Tell Claude what you want to do more, do less and get done, or tap +.'),
+    el('button', { className: 'big', on: { click: settings } }, 'Connect to Claude')));
+  if (later.length) {
+    const body = el('div', { hidden: !render.open }, later.map(it => el('div', { className: 'row once' }, el('label', { className: 'tap', on: { click: e => { e.preventDefault(); it.when = null; it.created = D.today(); D.save(); A.unlock(); A.tap(); render(); toast('Moved to today'); } } },
+      el('span', { className: 'sock' }, icon('<path d="M12 19V6M6 11l6-6 6 6" style="stroke:currentColor;stroke-dasharray:none"/>')), el('span', { className: 'tx' }, el('strong', {}, it.title), el('small', {}, it.when === 'later' ? 'No date' : fmt(it.when, { weekday: 'short', day: 'numeric', month: 'short' })))),
+    el('button', { className: 'side', 'aria-label': `Edit ${it.title}`, on: { click: () => editor(it) } }, icon(MORE)))));
+    const b = el('button', { className: 'fold', 'aria-expanded': String(!!render.open), on: { click: () => { render.open = !render.open; body.hidden = !render.open; b.setAttribute('aria-expanded', String(render.open)); } } }, icon(RIGHT), `Later (${later.length})`);
+    kids.push(b, body);
+  }
+  if (D.S.sample) kids.push(el('p', { className: 'note' }, 'This is a sample list. ', el('button', { on: { click: () => { D.replaceAll({}); location.reload(); } } }, 'Start empty')));
+  box.replaceChildren(...kids);
+  $('date').textContent = fmt(D.today(), { weekday: 'long', day: 'numeric', month: 'long' });
+  theme(); hero(true);
+}
+const thisWeek = () => D.S.marbles.filter(m => D.weekOf(m.d) === D.weekOf(D.today())).length;
+let shown = null;
+function hero(still) {
+  const all = D.visible().all, left = all.filter(i => !D.isDone(i)).length, t = D.S.marbles.filter(m => m.d === D.today()).length;
+  const num = $('num'), text = !all.length ? '0' : left ? String(left) : 'Done';
+  $('word').textContent = left ? 'to go' : all.length ? '' : 'to go';
+  $('sub').textContent = t ? `${s_(t, 'marble')} today, ${thisWeek()} this week` : thisWeek() ? `${s_(thisWeek(), 'marble')} this week` : '';
+  $('sub').hidden = !$('sub').textContent;
+  if (text === shown) return;
+  const old = shown; shown = text;
+  if (still || calm || old === null) { num.replaceChildren(el('span', {}, text)); return; }
+  const a = el('span', { className: 'old' }, old), b = el('span', {}, text), o = { duration: 420, easing: 'cubic-bezier(.3,1.5,.5,1)' };
+  num.replaceChildren(b, a);
+  a.animate([{ transform: 'none' }, { transform: 'translateY(-110%)' }], { ...o, easing: 'ease-in', duration: 180, fill: 'forwards' }).onfinish = () => a.remove();
+  b.animate([{ transform: 'translateY(110%)' }, { transform: 'none' }], { ...o, delay: 90, fill: 'backwards' });
+}
+
+function press(it, li) {
+  A.unlock();
+  const was = D.isDone(it);
+  if (was) { back(D.untick(it)); A.untick(); }
+  else drop(it, li, D.tick(it));
+  after(it, li, was);
+}
+function drop(it, li, rec) {
+  const r = li?.querySelector('.sock').getBoundingClientRect(), x = r ? r.left + r.width / 2 : W / 2, y = r ? r.top + r.height / 2 : 0;
+  A.tick(D.share(), rec.s);
+  if (rec.k) setTimeout(() => reveal(rec, x, y), 160);
+  else put(rec, { x, y, vx: 60 + Math.random() * 190, vy: -420 - Math.random() * 120 });
+}
+function back(rec) {
+  const b = rec && world.bodies.find(b => b.rec === rec);
+  if (b) { b.dying = true; b.ghost = true; b.want = 0; b.vy = -260; }
+  fit(); kick();
+}
+function after(it, li, was) {
+  if (li?.isConnected) { li.classList.remove('go'); li.offsetHeight; li.classList.add('go'); sync(it, li); }
+  hero(); theme();
+  const all = D.visible().all, t = D.today();
+  if (!was && all.length && all.every(i => D.isDone(i)) && !D.S.perfect[t]) {
+    D.S.perfect[t] = 1; D.save();
+    root.classList.remove('full');
+    setTimeout(flood, calm ? 0 : 620);
+  }
+}
+
+// ---------- sheets
+function sheet(...kids) {
+  const s = $('sheet');
+  s.replaceChildren(...kids.flat().filter(Boolean));
+  if (s.hidden) { s.hidden = false; $('shade').hidden = false; }
+  s.scrollTop = 0; s.style.transform = '';
+}
+function shut() { $('sheet').hidden = true; $('shade').hidden = true; document.activeElement?.blur(); }
+$('shade').addEventListener('click', shut);
+addEventListener('keydown', e => { if (e.key === 'Escape') { shut(); $('shelf').hidden = true; } });
+{ let y0 = null; const s = $('sheet');
+  s.addEventListener('touchstart', e => { y0 = s.scrollTop <= 0 ? e.touches[0].clientY : null; }, { passive: true });
+  s.addEventListener('touchmove', e => { if (y0 !== null) { const d = e.touches[0].clientY - y0; if (d > 0) s.style.transform = `translateY(${d}px)`; } }, { passive: true });
+  s.addEventListener('touchend', e => { if (y0 !== null) { const d = e.changedTouches[0].clientY - y0; if (d > 110) shut(); else { s.style.transition = 'transform .25s'; s.style.transform = ''; setTimeout(() => s.style.transition = '', 260); } } y0 = null; }); }
+window.visualViewport?.addEventListener('resize', () => { const v = visualViewport; $('sheet').style.bottom = Math.max(0, innerHeight - v.height - v.offsetTop) + 'px'; });
+
+const seg = (opts, val, set, many) => {
+  const b = opts.map(([v, t, name]) => el('button', { type: 'button', 'aria-label': name || t, 'aria-pressed': String(many ? val.includes(v) : val === v), on: { click: () => {
+    if (many) { val = val.includes(v) ? val.filter(x => x !== v) : [...val, v]; b.forEach((n, i) => n.setAttribute('aria-pressed', String(val.includes(opts[i][0])))); }
+    else { val = v; b.forEach((n, i) => n.setAttribute('aria-pressed', String(opts[i][0] === v))); }
+    A.unlock(); A.tap(); set(val);
+  } } }, t));
+  return el('div', { className: 'seg' }, b);
+};
+
+function editor(it) {
+  const fresh = !it, d = it ? { ...it } : { kind: editor.last || 'once', title: '', days: null, times: 1, size: 2, tiny: '', when: null, color: null, since: D.today() };
+  const rest = el('div'), title = el('textarea', { className: 'field', rows: 1, placeholder: 'What is it?', value: d.title, 'aria-label': 'What is it?', enterKeyHint: fresh ? 'done' : 'done', on: {
+    input: () => { title.style.height = 'auto'; title.style.height = title.scrollHeight + 'px'; d.title = title.value; },
+    keydown: e => { if (e.key === 'Enter') { e.preventDefault(); keep(); } } } });
+  const extra = () => {
+    const k = d.kind, all = [1, 2, 3, 4, 5, 6, 7], tm = D.plus(D.today(), 1);
+    const when = !d.when || d.when <= D.today() ? 'now' : d.when === tm ? 'tm' : 'later';
+    rest.replaceChildren(...[
+      k === 'once' && [el('p', { className: 'lab' }, 'When'), seg([['now', 'Today'], ['tm', 'Tomorrow'], ['later', 'Later']], when, v => { d.when = v === 'now' ? null : v === 'tm' ? tm : 'later'; })],
+      k === 'build' && [el('p', { className: 'lab' }, 'Days'), seg(DAYS.map((n, i) => [i + 1, n[0], n]), d.days || all, v => { d.days = v.length ? v : all; }, true),
+        el('p', { className: 'lab' }, 'Times a day'), seg([1, 2, 3, 4, 6, 8].map(n => [n, String(n)]), d.times, v => { d.times = v; }),
+        el('p', { className: 'lab' }, 'Tiny version, for bad days'), el('input', { className: 'field sm', placeholder: 'One page, one push-up', value: d.tiny, 'aria-label': 'Tiny version', on: { input: e => { d.tiny = e.target.value; } } })],
+      k === 'break' && [el('p', { className: 'lab' }, 'Clear since'), el('input', { className: 'field sm', type: 'date', max: D.today(), value: d.since, 'aria-label': 'Clear since', on: { input: e => { if (e.target.value) d.since = e.target.value; } } })],
+      k !== 'break' && [el('p', { className: 'lab' }, 'How big a deal'), seg([[1, 'Small'], [2, 'Normal'], [3, 'Huge']], d.size, v => { d.size = v; })],
+      !fresh && [el('p', { className: 'lab' }, 'Color'), el('div', { className: 'dots' }, COLORS.map((c, i) => el('button', { 'aria-label': 'Color ' + (i + 1), 'aria-pressed': String(d.color === i), css: { '--c': c }, on: { click: e => { d.color = i; [...e.currentTarget.parentNode.children].forEach((n, j) => n.setAttribute('aria-pressed', String(i === j))); } } }, el('i'))))],
+    ].flat().filter(Boolean));
+  };
+  const keep = () => {
+    d.title = title.value.trim();
+    if (!d.title) { title.focus(); return; }
+    A.unlock();
+    if (d.color === null) delete d.color;
+    if (fresh) {
+      const n = D.make(d); D.S.sample = D.S.sample || undefined; D.save(); editor.last = d.kind; render(); A.tap();
+      rows.get(n.id)?.classList.add('in'); rows.get(n.id)?.scrollIntoView({ block: 'nearest' });
+      toast(`Added “${n.title.length > 28 ? n.title.slice(0, 27) + '…' : n.title}”`);
+      d.title = title.value = ''; d.color = null; title.style.height = 'auto'; title.focus();
+    } else { Object.assign(it, D.clean(d)); D.save(); render(); shut(); }
+  };
+  const move = n => { const g = D.visible().all.filter(x => x.kind === it.kind), i = g.indexOf(it), o = g[i + n]; if (!o) return; g.splice(i, 1); g.splice(i + n, 0, it); g.forEach((x, j) => { x.order = j + ({ build: 0, break: 1e3, once: 2e3 })[x.kind]; }); D.save(); render(); A.tap(); };
+  let sure = false;
+  extra();
+  sheet(!fresh && el('h2', {}, 'Edit'), title,
+    el('p', { className: 'lab' }, 'What kind'), seg([['build', 'Build'], ['break', 'Break'], ['once', 'Once']], d.kind, v => { d.kind = v; extra(); }), rest,
+    el('button', { className: 'big', on: { click: keep } }, fresh ? 'Add' : 'Save'),
+    !fresh && el('div', { className: 'two' }, el('button', { className: 'big soft', on: { click: () => move(-1) } }, 'Move up'), el('button', { className: 'big soft', on: { click: () => move(1) } }, 'Move down')),
+    !fresh && el('button', { className: 'big red', on: { click: e => { if (!sure) { sure = true; e.target.textContent = 'Tap again to delete'; return; } D.drop(it.id); D.save(); render(); shut(); } } }, 'Delete'));
+  if (fresh) title.focus({ preventScroll: true });
+}
+
+function bits(it, n) {
+  const slips = new Set((D.S.slips[it.id] || []).map(t => { const d = new Date(t - 4 * 36e5); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }));
+  return Array.from({ length: n }, (_, i) => {
+    const day = D.plus(D.today(), i - n + 1);
+    if (it.kind === 'break') return slips.has(day) ? 'slipped' : day >= (it.first || it.created) && (day >= it.since || D.count(it, day)) ? 'on' : D.count(it, day) ? 'on' : '';
+    return D.count(it, day) ? 'on' : D.isDue(it, day) ? '' : 'off';
+  });
+}
+function details(it) {
+  const t = D.today(), r = D.run(it), brk = it.kind === 'break', tiny = it.tiny && !D.isDone(it);
+  const fact = (n, w) => el('div', {}, el('b', {}, String(n)), el('span', {}, w));
+  const week = el('div', { className: 'week', css: { '--c': COLORS[it.color] } }, Array.from({ length: 7 }, (_, i) => {
+    const day = D.plus(t, i - 6), e = D.entry(day, it.id), ok = D.count(it, day) >= it.times;
+    return el('button', { className: ok ? 'on' : e ? 'half' : '', 'aria-label': `${fmt(day, { weekday: 'long' })}, ${ok ? 'done' : 'not done'}`, on: { click: () => {
+      A.unlock();
+      if (ok) back(D.untick(it, day));
+      else { const m = D.tick(it, { day }); if (D.weekOf(day) === D.weekOf(t)) put(m, { x: W * (.2 + .6 * Math.random()), y: -20, vy: 300 }); else D.save(); A.tick(D.share(), 1); }
+      if (it.created > day) { it.created = day; D.save(); }
+      render(); after(it, null, day !== t || ok); details(it);
+    } } }, el('i'), DAYS[D.weekday(day) - 1]);
+  }));
+  const lead = 7 - D.weekday(t), grid = [...bits(it, 84 - lead), ...Array(lead).fill('gone')];
+  sheet(el('h2', {}, it.title),
+    el('p', { className: 'lead' }, brk ? `Clear since ${fmt(it.since, { day: 'numeric', month: 'long' })}` : (it.days ? it.days.map(d => DAYS[d - 1]).join(', ') : 'Every day') + (it.times > 1 ? `, ${it.times} times` : '')),
+    el('div', { className: 'facts' }, brk ? [fact(D.clear(it), 'days clear'), fact(Math.max(it.best || 0, D.clear(it)), 'best'), fact((D.S.slips[it.id] || []).length, 'slips')] : [fact(r.now, 'in a row'), fact(r.best, 'best'), fact(D.total(it), 'days done')]),
+    week,
+    el('div', { className: 'grid', css: { '--c': COLORS[it.color] }, role: 'img', 'aria-label': 'The last 12 weeks' }, grid.map(c => el('i', { className: c }))),
+    tiny && el('button', { className: 'big', on: { click: () => { shut(); const li = rows.get(it.id); A.unlock(); drop(it, li, D.tick(it, { tiny: true })); after(it, li, false); } } }, `Count the tiny version: ${it.tiny}`),
+    brk && el('button', { className: 'big', on: { click: () => { shut(); urge(it); } } }, 'Ride out an urge'),
+    brk && el('button', { className: 'big soft', on: { click: () => { A.unlock(); const n = D.clear(it); back(D.slip(it)); A.slip(); render(); shut(); toast(n ? `Logged. Your ${s_(n, 'day')} still count${n === 1 ? 's' : ''}, and the marbles stay.` : 'Logged. The marbles stay.'); } } }, 'I slipped'),
+    el('button', { className: 'big soft', on: { click: () => editor(it) } }, 'Edit'));
+}
+
+function settings() {
+  const sw = (name, text, on, set) => { const b = el('button', { className: 'sw', role: 'switch', 'aria-checked': String(on), on: { click: async () => { on = await set(!on); b.setAttribute('aria-checked', String(on)); } } }, el('div', {}, el('strong', {}, name), el('small', {}, text)), el('span', { className: 'knob' })); return b; };
+  const box = el('textarea', { className: 'field sm', rows: 2, placeholder: 'Paste the code or list from Claude', 'aria-label': 'Paste from Claude' });
+  const copy = async (text, ok) => { try { await navigator.clipboard.writeText(text); toast(ok); } catch { box.value = text; box.select(); toast('Copy it from the box'); } };
+  const key = D.S.sync.key;
+  sheet(el('h2', {}, 'Settings'),
+    sw('Sound', 'Quiet when the iPhone is on silent', D.S.set.sound, async v => { D.S.set.sound = v; D.save(); A.setSound(v); A.unlock(); setTimeout(A.tap, 60); return v; }),
+    home && sw('Tilt', 'The marbles roll when you tilt the phone', D.S.set.tilt, async v => { const ok = await tilt(v); D.S.set.tilt = v && ok; D.save(); if (v && !ok) toast('Motion is not allowed here'); return v && ok; }),
+    el('p', { className: 'lab' }, key ? 'Connected to Claude' : 'Connect to Claude'),
+    box,
+    el('div', { className: 'two' }, el('button', { className: 'big', on: { click: async () => { if (!box.value.trim()) { try { box.value = await navigator.clipboard.readText(); } catch { box.focus(); return; } } take(box.value); } } }, 'Paste'),
+      el('button', { className: 'big soft', css: { 'margin-top': '16px' }, on: { click: () => copy(D.forClaude(), 'Copied. Paste it to Claude.') } }, 'Copy for Claude')),
+    key && el('button', { className: 'big soft', on: { click: () => fetchList(true) } }, 'Check for changes'),
+    el('p', { className: 'lab' }, 'Backup'),
+    el('button', { className: 'big soft', css: { 'margin-top': 0 }, on: { click: () => copy(JSON.stringify(D.S), 'Backup copied. Keep it in Notes.') } }, 'Copy everything'));
+}
+const told = r => { const p = [r.added && `${r.added} added`, r.changed && `${r.changed} changed`, r.removed && `${r.removed} removed`].filter(Boolean); return p.length ? 'From Claude: ' + p.join(', ') : ''; };
+async function take(text) {
+  text = text.trim();
+  try {
+    if (D.looksLikeKey(text)) { const r = await D.pull(text); if (D.S.sample) { D.S.sample = undefined; D.save(); } render(); shut(); toast(told(r) || 'Connected to Claude'); return; }
+    const o = JSON.parse(text.replace(/^[^{]*/, '').replace(/[^}]*$/, ''));
+    if (o.v === 1 && Array.isArray(o.marbles)) { D.replaceAll(o); location.reload(); return; }
+    if (!Array.isArray(o.items)) throw 0;
+    for (const i of o.items) { i.id ||= D.id(); i.rev = Math.max(i.rev || 0, (D.S.sync.seen[i.id] || 0) + 1); }
+    const r = D.merge(o); render(); shut(); toast(told(r) || 'Nothing new');
+  } catch (e) { toast(D.looksLikeKey(text) ? navigator.onLine ? 'That code does not open the list' : 'You need internet for this once' : 'That is not a code or a list from Claude'); }
+}
+async function fetchList(loud) {
+  if (!D.S.sync.key) return;
+  try { const r = await D.pull(), t = told(r); if (t) { render(); toast(t); A.tap(); } else if (loud) toast('Nothing new from Claude'); if (loud) shut(); }
+  catch { if (loud) toast(navigator.onLine ? 'The list could not be read' : 'You are offline'); }
+}
+
+let toastT;
+function toast(text) { const n = $('toast'); n.textContent = text; n.hidden = true; n.offsetHeight; n.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { n.hidden = true; }, 3400); }
+
+// ---------- an urge: hold on, literally, for a minute
+const HOLD = 60;
+function urge(it) {
+  A.unlock();
+  const box = $('urge'), area = $('uHold'), hum = A.hum();
+  let t = 0, down = false, r = 16, pull = 0;
+  const rec = { k: 'steelie', x: 3, c: it.color, i: it.id }, q = randomQuat(), rest = () => Math.ceil(HOLD - t);
+  $('uTitle').textContent = it.title;
+  $('uText').textContent = 'Press and hold. The marble grows while you hold on.';
+  box.hidden = false; $('add').hidden = true;
+  const c = () => { const b = area.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2, Math.min(b.width, b.height) * .42]; };
+  const end = won => {
+    held = null; hum.stop(); box.hidden = true; $('add').hidden = false;
+    area.onpointerdown = area.onpointerup = area.onpointercancel = $('uQuit').onclick = null;
+    kick();
+    if (!won) return;
+    const [x, y] = c(); D.S.urges++;
+    const m = D.give(rec), b = put(m, { x: W / 2, y: H * .45, q, ghost: true, vy: -200 });
+    D.save(); b.r = r; b.want = radius(m) * scale;
+    setTimeout(() => { b.ghost = false; }, 330);
+    A.find(); hero();
+    toast(`Beaten. That is ${s_(D.S.urges, 'urge')} you rode out.`);
+  };
+  held = {
+    step(dt) {
+      pull += ((down ? 1 : 0) - pull) * Math.min(1, dt * 6);
+      if (down) t += dt;
+      const [, , max] = c(), breath = 1 + .045 * Math.sin(t * Math.PI * 2 / 10) * pull;
+      r = (20 + (max - 20) * Math.pow(Math.min(1, t / HOLD), .62)) * breath * (1 + .05 * pull);
+      turn(q, .25 + .5 * pull, .6 + 1.6 * pull, 0, dt);
+      hum.set(t / HOLD, down);
+      if (down) { const say = `Breathe ${t % 10 < 5 ? 'in' : 'out'}. ${rest()} s`; if ($('uText').textContent !== say) $('uText').textContent = say; }
+      if (t >= HOLD) end(true);
+    },
+    draw() { const [x, y] = c(); return { x, y, r, q, look: look(rec), glow: .16 }; },
+  };
+  area.onpointerdown = e => { A.unlock(); down = true; area.setPointerCapture(e.pointerId); };
+  area.onpointerup = area.onpointercancel = () => { if (down && t < HOLD) { down = false; $('uText').textContent = `Paused with ${rest()} s to go. Hold to carry on.`; } };
+  $('uQuit').onclick = () => end(false);
+  kick();
+}
+addEventListener('contextmenu', e => { if (!e.target.closest('textarea,input')) e.preventDefault(); });
+
+// ---------- the shelf
+function jar(list, w, h) {
+  const j = new World(); j.W = w; j.H = h; j.floor = h - 4; j.corner = 30;
+  const k = Math.min(.8, Math.sqrt(w * h * .62 / list.reduce((s, m) => s + radius(m) ** 2 * 4, 1)));
+  list.forEach((m, i) => j.add({ x: 20 + (i * 37) % (w - 40), y: h - 20 - i * 9, r: radius(m) * k, look: look(m) }));
+  for (let i = 0; i < 260 && !j.asleep; i++) j.step(1 / 60);
+  const c = el('canvas'); snapshot(c, j.bodies.map(b => ({ x: b.x, y: b.y, r: b.r, q: b.q, look: b.look, glow: .3 })), w, h);
+  return c;
+}
+function shelf() {
+  A.unlock(); A.tap();
+  const all = D.S.marbles, weeks = new Map(), have = new Map();
+  for (const m of all) { const w = D.weekOf(m.d); weeks.set(w, [...(weeks.get(w) || []), m]); if (m.k) have.set(m.k, (have.get(m.k) || 0) + 1); }
+  const jars = [...weeks].sort((a, b) => b[0].localeCompare(a[0])).slice(0, 16);
+  const cw = Math.min(520, innerWidth - 68), cell = cw / 4, dots = el('canvas');
+  snapshot(dots, FINDS.map((f, i) => ({ x: cell * (i % 4 + .5), y: cell * (Math.floor(i / 4) + .5), r: cell * (have.has(f.id) ? .4 : .3), q: [.2, .1, .3, .92], alpha: have.has(f.id) ? 1 : .16,
+    look: have.has(f.id) ? look({ k: f.id, x: 5 + i }) : { kind: 4, a: '#8a8a94', b: '#44444c', seed: 1 } })), cw, cell * 4);
+  dots.addEventListener('click', e => { const b = dots.getBoundingClientRect(), f = FINDS[Math.floor((e.clientX - b.left) / cell) + 4 * Math.floor((e.clientY - b.top) / cell)]; if (f) toast(have.has(f.id) ? `${f.name}${have.get(f.id) > 1 ? ' ×' + have.get(f.id) : ''}` : f.id === 'steelie' ? 'Ride out an urge to get this one' : 'Not found yet'); });
+  dots.setAttribute('role', 'img'); dots.setAttribute('aria-label', 'Found: ' + ([...have.keys()].map(k => FINDS.find(f => f.id === k)?.name).join(', ') || 'none yet'));
+  const page = $('shelf'), habits = D.S.items.filter(i => i.kind !== 'once');
+  page.replaceChildren(
+    el('div', { className: 'bar' }, el('button', { 'aria-label': 'Close', on: { click: () => { page.hidden = true; A.tap(); } } }, icon(CLOSE))),
+    el('h1', {}, String(all.length)),
+    el('p', { className: 'cap' }, all.length === 1 ? 'marble so far' : 'marbles so far'),
+    ...(jars.length ? [el('h2', {}, 'Weeks'), el('div', { className: 'jars' }, jars.map(([w, l]) => el('div', { className: 'jar' }, el('div', {}, jar(l, 142, 176)), el('strong', {}, s_(l.length, 'marble')), el('small', {}, w === D.weekOf(D.today()) ? 'This week' : `${fmt(w, { day: 'numeric', month: 'short' })} to ${fmt(D.plus(w, 6), { day: 'numeric', month: 'short' })}`))))] : []),
+    el('h2', {}, 'Rare marbles', el('small', {}, `${have.size} of ${FINDS.length}`)), el('div', { className: 'finds' }, dots),
+    ...(habits.length ? [el('h2', {}, 'Habits', el('small', {}, 'Last 4 weeks')), el('div', { className: 'lines' }, habits.map(it => el('button', { className: 'line', css: { '--c': COLORS[it.color] }, on: { click: () => details(it) } }, el('strong', {}, it.title), el('span', {}, it.kind === 'break' ? `${s_(D.clear(it), 'day')} clear` : `${D.run(it).now} in a row`), el('div', { className: 'bits' }, bits(it, 28).map(c => el('i', { className: c }))))))] : []));
+  page.hidden = false; page.scrollTop = 0;
+}
+
+// ---------- start
+$('add').addEventListener('click', () => { A.unlock(); A.tap(); editor(); });
+$('bShelf').addEventListener('click', shelf);
+$('bSet').addEventListener('click', () => { A.unlock(); A.tap(); settings(); });
+addEventListener('pointerdown', () => A.unlock(), { capture: true, passive: true });
+
+function pour(week) {
+  const list = D.S.marbles.filter(m => D.weekOf(m.d) === week);
+  list.forEach((rec, i) => world.add({ rec, look: look(rec), r: radius(rec), heavy: rec.k === 'steelie' || rec.k === 'gold' ? 3 : 1, x: 24 + Math.random() * (W - 48), y: calm ? H - 40 - i * 6 : -30 - i * 15 }));
+  fit(); for (const b of world.bodies) b.r = b.want || b.r;
+  if (calm) for (let i = 0; i < 300 && !world.asleep; i++) world.step(1 / 60);
+  kick();
+}
+// On Monday the pit opens and last week goes to the shelf.
+function newWeek() {
+  const w = D.weekOf(D.today()), old = D.S.week;
+  D.S.week = w; D.save();
+  if (!old || old === w || !world.bodies.length) return false;
+  const n = world.bodies.length;
+  setTimeout(() => {
+    world.open = true; A.drain(); kick();
+    setTimeout(() => { world.open = false; world.bodies = []; pour(w); toast(`New week. ${s_(n, 'marble')} moved to the shelf.`); }, 1100);
+  }, calm ? 0 : 2300);
+  return true;
+}
+let current = null;
+function check() {
+  if (current !== D.today()) { const first = current === null; current = D.today(); shown = null; render(); if (first) { const w = D.S.week || D.weekOf(current); pour(w); } newWeek(); }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { check(); fetchList(); kick(); } });
+setInterval(check, 30000);
+addEventListener('resize', measure);
+
+async function start() {
+  const kept = D.load();
+  if (!kept && (!home || location.search === '?sample')) { const { sample } = await import('./sample.js'); sample(D); }
+  A.setSound(D.S.set.sound);
+  await document.fonts.ready.catch?.(() => {});
+  measure(); check();
+  if (D.S.set.tilt) tilt(true).then(ok => { if (!ok) addEventListener('pointerup', () => D.S.set.tilt && tilt(true), { once: true }); });
+  if (home) { fetchList(); if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {}); navigator.storage?.persist?.().catch(() => {}); }
+}
+start();
+if (location.hostname === 'localhost') window.__plink = { D, world, urge, flood, take, merge: D.merge, render, check, get held() { return held; } };
