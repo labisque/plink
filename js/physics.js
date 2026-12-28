@@ -13,6 +13,7 @@ export class World {
     this.g = 2500;
     this.gx = 0; this.gy = 1;   // direction of gravity, changed by tilting the phone
     this.open = false;          // the trap door
+    this.lid = null;            // the upper edge of the tray: closed from inside while the phone is tilted
     this.surface = null;        // x => y of the liquid, while a day floods
     this.onHit = null;
     this.quiet = 0;
@@ -102,7 +103,7 @@ export class World {
     }
 
     // the "+" button and the walls
-    const C = this.corner, L = this.x0, R = this.x1, F = this.floor;
+    const C = this.corner, L = this.x0, R = this.x1, F = this.floor, T = this.lid, shut = T !== null && (this.gx !== 0 || this.gy !== 1);
     for (const b of B) {
       if (b.hold) continue;
       if (!b.ghost) for (const s of this.statics) {
@@ -115,6 +116,15 @@ export class World {
       if (b.x > R - b.r) this.wall(contacts, b, -1, 0, b.x - R + b.r);
       if (this.gy < 0 && b.y < b.r) this.wall(contacts, b, 0, 1, b.r - b.y);
       if (this.open) continue;
+      if (this.surface || b.grab || b.ghost) b.inside = false;
+      else if (T !== null && b.y - b.r > T) b.inside = true;       // it came in from above
+      if (shut && b.inside) {
+        if (b.y < T + b.r) this.wall(contacts, b, 0, 1, T + b.r - b.y);
+        if (b.y < T + C && (b.x < L + C || b.x > R - C) && b.r < C) {
+          const dx = (b.x < L + C ? L + C : R - C) - b.x, dy = T + C - b.y, d = Math.hypot(dx, dy);
+          if (d > C - b.r && d > 0) this.wall(contacts, b, dx / d, dy / d, d - C + b.r);
+        }
+      }
       if (b.y > F - b.r) this.wall(contacts, b, 0, -1, b.y - F + b.r);
       if (b.y > F - C && (b.x < L + C || b.x > R - C) && b.r < C) {
         const cx = b.x < L + C ? L + C : R - C, cy = F - C, dx = cx - b.x, dy = cy - b.y, d = Math.hypot(dx, dy);

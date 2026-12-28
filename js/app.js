@@ -40,7 +40,7 @@ function measure() {
   const c = $('water'); c.width = W * Math.min(2, dpr); c.height = H * Math.min(2, dpr);
   pitTop = pit.offsetTop;
   world.x0 = pit.offsetLeft + 1; world.x1 = pit.offsetLeft + pit.offsetWidth - 1;
-  world.H = H; world.floor = pitTop + pit.offsetHeight - 2; world.corner = 42;
+  world.H = H; world.lid = pitTop + 1; world.floor = pitTop + pit.offsetHeight - 2; world.corner = 42;
   const a = $('add');
   world.statics = [{ x: W / 2, y: a.offsetTop + a.offsetHeight / 2, r: a.offsetWidth / 2 + 1.5, add: true }];
   for (const b of world.bodies) { b.x = Math.min(world.x1 - b.r, Math.max(world.x0 + b.r, b.x)); b.y = Math.min(world.floor - b.r, b.y); }
@@ -100,16 +100,18 @@ $('pit').addEventListener('pointermove', e => { if (finger) { finger.grab = { x:
 for (const n of ['pointerup', 'pointercancel']) $('pit').addEventListener(n, () => { if (finger) finger.grab = null; finger = null; });
 
 // tilt
+let moving = false;                                // the phone really sends its movements
 function onTilt(e) {
   const a = e.accelerationIncludingGravity;
   if (!a || a.x === null) return;
+  moving = true; $('bTilt').hidden = true;
   const turned = screen.orientation?.angle === 90 || screen.orientation?.angle === 270;
   if (turned) return;
   const gx = a.x / 9.8, gy = -a.y / 9.8;
   if (Math.hypot(gx - world.gx, gy - world.gy) > .05) { world.gx = Math.max(-1.6, Math.min(1.6, gx)); world.gy = Math.max(-1.6, Math.min(1.6, gy)); kick(); }
 }
 async function tilt(on) {
-  removeEventListener('devicemotion', onTilt);
+  removeEventListener('devicemotion', onTilt); moving = false; $('bTilt').hidden = true;
   world.gx = 0; world.gy = 1; kick();
   if (!on) return true;
   try {
@@ -493,7 +495,7 @@ function settings() {
   const key = D.S.sync.key;
   sheet(el('h2', {}, 'Settings'),
     sw('Sound', 'Quiet when the iPhone is on silent', D.S.set.sound, async v => { D.S.set.sound = v; D.save(); A.setSound(v); A.unlock(); setTimeout(A.tap, 60); return v; }),
-    home && sw('Tilt', 'The marbles roll when you tilt the phone', D.S.set.tilt, async v => { const ok = await tilt(v); D.S.set.tilt = v && ok; D.save(); if (v && !ok) toast('Motion is not allowed here'); return v && ok; }),
+    home && sw('Tilt', 'The marbles roll when you tilt the phone. iPhone asks for permission again after each restart.', D.S.set.tilt, async v => { const ok = await tilt(v); D.S.set.tilt = v && ok; D.save(); if (v && !ok) toast('Motion is not allowed here'); return v && ok; }),
     el('p', { className: 'lab' }, key ? 'Connected to Claude' : 'Connect to Claude'),
     box,
     el('div', { className: 'two' }, el('button', { className: 'big', on: { click: async () => { if (!box.value.trim()) { try { box.value = await navigator.clipboard.readText(); } catch { box.focus(); return; } } take(box.value); } } }, 'Paste'),
@@ -601,6 +603,7 @@ function shelf() {
 // ---------- start
 $('add').addEventListener('click', () => { A.unlock(); A.tap(); editor(); });
 $('bShelf').addEventListener('click', shelf);
+$('bTilt').addEventListener('click', async () => { if (!await tilt(true)) toast('Motion stays off until you reopen Plink'); });
 $('bSet').addEventListener('click', () => { A.unlock(); A.tap(); settings(); });
 addEventListener('pointerdown', () => A.unlock(), { capture: true, passive: true });
 
@@ -641,7 +644,10 @@ async function start() {
   A.setSound(D.S.set.sound);
   await document.fonts.ready.catch?.(() => {});
   measure(); check();
-  if (D.S.set.tilt) tilt(true).then(ok => { if (!ok) addEventListener('pointerup', () => D.S.set.tilt && tilt(true), { once: true }); });
+  if (D.S.set.tilt) {                               // never ask at launch: listen, and offer the button if nothing comes
+    addEventListener('devicemotion', onTilt);
+    setTimeout(() => { $('bTilt').hidden = moving || !D.S.set.tilt; }, 1200);
+  }
   if (home) { fetchList(); if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {}); navigator.storage?.persist?.().catch(() => {}); }
 }
 start();

@@ -107,6 +107,10 @@ section h2 { font: 700 15px/1 Unbounded, sans-serif; padding: 12px 20px 8px; let
 #add svg { width: 30px; height: 30px; stroke-width: 3; }
 #add:active, #add.hit { transform: scale(.93); }
 
+/* iPhone forgets the motion permission each time the app closes: this asks for it only when it is wanted */
+#bTilt { position: fixed; z-index: 6; right: 20px; bottom: calc(var(--pitH) - 56px); height: 44px; padding: 0 16px 0 12px; border-radius: 22px; background: #ffffff24; color: #fff; font-weight: 650; font-size: 15px; display: flex; align-items: center; gap: 7px; }
+#bTilt svg { width: 20px; height: 20px; }
+
 /* sheets */
 #shade { position: fixed; inset: 0; z-index: 29; background: #00000073; animation: fade .2s; }
 @keyframes fade { from { opacity: 0; } }
