@@ -26,10 +26,11 @@ Fields of an item:
 You cannot see ticks. If the person wants advice on how it goes, ask for the text from Settings, "Copy for Claude", and run `adopt` with it. That also takes over items that they added on the phone.
 
 ## Changing the app
-- `js/physics.js` the marbles' motion, `js/pinball.js` the way of a new marble down the list, `js/marbles.js` the glass shader and the 16 rare marbles, `js/sound.js` sounds made in code, `js/store.js` data and rules, `js/app.js` the screen, `js/basics.js` the starter list.
+- `js/physics.js` the marbles' motion, `js/pinball.js` the way of a new marble down the list, `js/marbles.js` the glass shader and the 16 rare marbles, `js/gems.js` the 8 epic and 4 legendary marbles (**spoilers**: the owner wants to find them himself, so never name, describe or show one that he has not found), `js/sound.js` sounds made in code, `js/store.js` data and rules, `js/app.js` the screen, `js/basics.js` the starter list.
 - No build step and no libraries. After any change run `node tools/list.mjs pack`, or phones keep the old version.
 - Keep what is stored readable: never rename a field of `S` in `store.js` without converting the old one.
 - A day ends at 4 in the morning. A run survives one missed day and ends after two in a row. A slip never takes marbles away.
+- Finds: a finished habit has a 1 in 20 chance (90% rare, 9% epic, 1% legendary). A finished day always gives one (20% epic; legendary 2%, half a point more after each finished day without one, certain after 30). New ones come before repeats.
 - Pasted text is untrusted: it goes through `clean()`, `isDay()` and `goodId()`, never sets a revision, and a backup asks before it replaces anything.
 - Every GitHub Pages site of this account shares one origin with Plink. In a normal Safari tab, a script on another of these sites could read Plink's data and key (the Home Screen app keeps its own storage). Host other projects elsewhere, or keep outside scripts out of them.
 - A tap on an item is a real tap on `<input type="checkbox" switch>`: that is what gives the haptic tick on iPhone. A click made by script gives none.
