@@ -26,7 +26,7 @@ Fields of an item:
 You cannot see ticks. If the person wants advice on how it goes, ask for the text from Settings, "Copy for Claude", and run `adopt` with it. That also takes over items that they added on the phone.
 
 ## Changing the app
-- `js/physics.js` the marbles' motion, `js/marbles.js` the glass shader and the 16 rare marbles, `js/sound.js` sounds made in code, `js/store.js` data and rules, `js/app.js` the screen, `js/basics.js` the starter list.
+- `js/physics.js` the marbles' motion, `js/pinball.js` the way of a new marble down the list, `js/marbles.js` the glass shader and the 16 rare marbles, `js/sound.js` sounds made in code, `js/store.js` data and rules, `js/app.js` the screen, `js/basics.js` the starter list.
 - No build step and no libraries. After any change run `node tools/list.mjs pack`, or phones keep the old version.
 - Keep what is stored readable: never rename a field of `S` in `store.js` without converting the old one.
 - A day ends at 4 in the morning. A run survives one missed day and ends after two in a row. A slip never takes marbles away.
