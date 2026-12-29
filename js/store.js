@@ -1,5 +1,6 @@
 // Everything the app knows lives on this phone. This file keeps it, counts it and merges Claude's edits.
 import { FINDS } from './marbles.js';
+import { GEMS } from './gems.js';
 
 const KEY = 'plink.v1';
 const blank = () => ({
@@ -110,14 +111,14 @@ export const share = (day = today()) => {
 const seed = () => 1 + Math.floor(Math.random() * 9000);
 export function give(o) { const m = { d: today(), x: seed(), ...o }; S.marbles.push(m); return m; }
 
-// One tick gives one marble. Now and then it is a rare one.
+// One tick gives one marble. Now and then it is a find: 1 in 20 for a finished habit, however many ticks that takes.
 export function tick(it, { day = today(), tiny = false } = {}) {
   const e = (S.log[day] ||= {})[it.id] ||= { n: 0 };
   e.n = tiny ? it.times : e.n + 1;
   if (tiny) e.tiny = 1; else delete e.tiny;
   if (it.kind === 'once') it.done = day;
-  const h = chance(day + it.id + e.n), lucky = day === today() && h % (11 * it.times) === 0;
-  const m = give({ d: day, i: it.id, c: it.color, s: tiny ? 1 : it.times > 1 ? 1 : it.size, k: lucky ? rare(h) : 0 });
+  const h = chance(day + it.id + e.n), lucky = day === today() && h % (20 * it.times) === 0;
+  const m = give({ d: day, i: it.id, c: it.color, s: tiny ? 1 : it.times > 1 ? 1 : it.size, k: lucky ? pick(tierOf(chance(it.id + e.n + day) / 2 ** 31, .01, .09), h) : 0 });
   save();
   return m;
 }
@@ -135,12 +136,24 @@ export function untick(it, day = today()) {
 }
 // The luck of a tick is fixed for the day: undo and tick again gives the same marble back.
 function chance(text) { let h = 2166136261; for (const c of text) h = Math.imul(h ^ c.charCodeAt(0), 16777619); h ^= h >>> 13; return Math.imul(h, 1540483477) >>> 1; }
-// New finds come first, repeats only once the collection is full.
-export function rare(h = Math.floor(Math.random() * 1e9)) {
-  const have = new Set(S.marbles.map(m => m.k).filter(Boolean)), rest = FINDS.filter(f => !have.has(f.id) && f.id !== 'steelie');
-  const pool = rest.length ? rest : FINDS;
+// 0 rare, 1 epic, 2 legendary
+export const tierOf = (u, legendary, epic) => u < legendary ? 2 : u < legendary + epic ? 1 : 0;
+export const all = [FINDS, GEMS.filter(g => g.tier === 1), GEMS.filter(g => g.tier === 2)];
+export const levelOf = k => k ? Math.max(0, all.findIndex(l => l.some(f => f.id === k))) : -1;
+export const found = tier => all[tier].filter(f => S.marbles.some(m => m.k === f.id)).length;
+// New ones come first, repeats only once that level is complete.
+function pick(tier, h = Math.floor(Math.random() * 1e9)) {
+  const have = new Set(S.marbles.map(m => m.k).filter(Boolean)), rest = all[tier].filter(f => !have.has(f.id) && f.id !== 'steelie' && !f.hidden);
+  const pool = rest.length ? rest : all[tier].filter(f => !f.hidden);
   return pool[(h >>> 7) % pool.length].id;
 }
+// The find of a finished day. The legendary chance starts at 2% and grows by half a point with each finished day that
+// brought none; after 30 of them it is certain.
+export function dry(day = today()) {
+  const last = S.marbles.reduce((l, m) => m.d > l && levelOf(m.k) === 2 ? m.d : l, '');
+  return Object.keys(S.perfect).filter(d => d > last && d < day).length;
+}
+export function rare() { const n = dry(); return pick(tierOf(Math.random(), n >= 30 ? 1 : .02 + .005 * n, .2)); }
 export function slip(it) {
   (S.slips[it.id] ||= []).push(now());
   it.best = Math.max(it.best || 0, clear(it));

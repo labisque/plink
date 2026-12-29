@@ -1,6 +1,6 @@
 import * as D from './store.js';
 import { World, turn, randomQuat } from './physics.js';
-import { Renderer, snapshot, look, COLORS, DAY_COLORS, FINDS } from './marbles.js';
+import { Renderer, snapshot, look, COLORS, DAY_COLORS } from './marbles.js';
 import * as A from './sound.js';
 import { BASICS } from './basics.js';
 import { Pinball } from './pinball.js';
@@ -33,7 +33,7 @@ glass.onRestore = () => kick();
 const water = $('water').getContext('2d');
 let W = 0, H = 0, pitTop = 0, dpr = 1, running = false, before = 0, flooding = null, held = null;
 const BASE = { 1: 12.5, 2: 18, 3: 26 };
-const radius = m => m.k === 'steelie' ? 19 : m.k ? 21 : BASE[m.s || 2];
+const radius = m => m.k === 'steelie' ? 19 : m.k ? [21, 23, 26][D.levelOf(m.k)] : BASE[m.s || 2];
 
 function measure() {
   const all = $('glass'), pit = $('pit');
@@ -67,18 +67,28 @@ world.onHit = (v, a, b, s) => {
   if (b.y > -20) A.clink(v, Math.min(a ? a.r : 40, b.r), !a, b.rec?.k === 'steelie' || a?.rec?.k === 'steelie');
 };
 
+let slow = 0;
 function kick() { world.wake(); if (!running) { running = true; before = performance.now(); requestAnimationFrame(frame); } }
 function frame(t) {
   const dt = Math.min(.034, Math.max(.001, (t - before) / 1000));
-  before = t;
+  const last = before; before = t;
   if (flooding) flow(dt);
   pin.step(dt);
   world.step(dt);
   for (const b of world.bodies) if (b.dying && b.r < 2) world.remove(b);
   paint(dt);
-  if (world.asleep && !flooding && !held && !pin.busy) { running = false; return; }
+  if (t - last > 45 && t < showing && ++slow > 24 && dpr > 1.3) { slow = 0; dpr = Math.max(1.3, dpr * .75); glass.size(W, H, dpr); }      // an older phone: softer, not slower
+  if (world.asleep && !flooding && !held && !pin.busy) { running = false; live(); return; }
   requestAnimationFrame(frame);
 }
+// Epic and legendary marbles stay alive while the box is at rest: a calm 24 pictures a second, none while nobody looks.
+let alive = 0;
+function live() {
+  clearTimeout(alive);
+  if (calm || running || document.hidden || !world.bodies.some(b => b.look.gem)) return;
+  alive = setTimeout(() => { if (running) return; if ($('shelf').hidden) paint(.042); live(); }, $('shelf').hidden ? 42 : 400);
+}
+document.addEventListener('visibilitychange', () => live());
 function paint(dt) {
   const list = [];
   held?.step(dt);                                  // the last step ends the hold
@@ -86,7 +96,7 @@ function paint(dt) {
   else for (const b of world.bodies) {
     if (b.y < -60) continue;
     const deep = root.classList.contains('wet') ? 0 : Math.min(1, Math.max(0, (b.y - pitTop) / 40));
-    list.push({ x: b.x, y: b.y, r: b.r, q: b.q, look: b.look, glow: deep * .3 });
+    list.push({ x: b.x, y: b.y, r: b.r, q: b.q, look: b.look, glow: deep * .3, e: b.look.gem ? b.e = (b.e || 0) + (Math.min(1, Math.hypot(b.vx || 0, b.vy || 0) / 700) - (b.e || 0)) * Math.min(1, dt * 5) : 0 });
   }
   list.sort((a, b) => a.r - b.r);
   glass.draw(list);
@@ -168,17 +178,40 @@ function flow(dt) {
 }
 function reward() { reveal(D.give({ k: D.rare() }), W / 2, H + 40); D.save(); hero(); }
 
-// A rare marble comes to the middle, shows itself, then drops in with the others.
+// A find comes to the middle, shows itself, then drops in with the others. The better it is, the more room it takes.
+let showing = 0;                                   // until when the middle is taken: finds wait for each other
 function reveal(rec, x, y) {
-  const f = FINDS.find(f => f.id === rec.k), seen = new Set(D.S.marbles.map(m => m.k).filter(Boolean)).size;
-  const b = put(rec, { x, y, ghost: true });
-  b.hold = { x: W / 2, y: H * .38 }; b.want = Math.min(112, W * .28); b.sx = .9; b.sy = 2.1;
-  A.find();
-  const n = $('found');
-  n.replaceChildren(el('span', {}, f.name, el('small', {}, seen === FINDS.length ? 'All 16 found' : `${seen} of ${FINDS.length} rare marbles found`)));
-  n.hidden = false; n.style.animation = 'none'; n.offsetHeight; n.style.animation = '';
-  setTimeout(() => { n.hidden = true; if (b.dying) return; b.hold = null; b.sx = b.sy = 0; b.want = radius(rec) * scale; b.vy = -260; b.vx = (Math.random() - .5) * 200; setTimeout(() => { b.ghost = false; if (pinball()) { b.shade = f.c[0]; pin.fly(b); } fit(); kick(); }, 260); kick(); }, 2100);
+  const tier = D.levelOf(rec.k), f = D.all[tier].find(f => f.id === rec.k), n = $('found'), stage = $('stage'), now = performance.now();
+  if (now < showing) { setTimeout(() => reveal(rec, x, y), showing - now + 20); return; }
+  if (!D.S.marbles.includes(rec)) return;          // undone while it waited
+  const wait = calm ? 0 : [0, 420, 1900][tier], show = [2100, 3100, 4600][tier];
+  showing = now + wait + show + 700;
+  if (tier) {                                      // the lights go out, and only the marbles still shine
+    stage.style.setProperty('--a', f.c[0]); stage.style.setProperty('--b', f.c[1]);
+    stage.className = tier === 2 ? 'legendary' : 'epic'; stage.hidden = false;
+    A.hush(tier); if (glass.gl) glass.warm(look(rec).gem);      // made ready in the dark
+    if (tier === 2 && !calm) for (const [at, v] of [[250, 120], [950, 210], [1600, 330]]) setTimeout(() => quake(v), at);
+  }
+  const dawn = () => { stage.classList.add('off'); setTimeout(() => { stage.hidden = true; stage.className = ''; }, 600); };
+  setTimeout(() => {
+    if (!D.S.marbles.includes(rec)) { dawn(); return; }
+    const b = put(rec, { x: tier ? W / 2 : x, y: tier ? H + 60 : y, ghost: true });
+    b.hold = { x: W / 2, y: H * .38 }; b.want = Math.min([112, 118, 104][tier], W * [.28, .3, .265][tier]); b.sx = tier === 2 ? .35 : .9; b.sy = tier === 2 ? 1.3 : 2.1;
+    if (tier && !calm) { stage.classList.add('on'); quake(tier === 2 ? 620 : 330); }
+    A.find(tier);
+    const of = D.all[tier].length, have = D.found(tier), word = ['rare', 'epic', 'legendary'][tier];
+    n.replaceChildren(el('span', {}, f.name, el('small', {}, tier ? el('b', {}, word[0].toUpperCase() + word.slice(1)) : '', tier ? `, ${have} of ${of} found` : have === of ? `All ${of} found` : `${have} of ${of} rare marbles found`)));
+    n.className = word; n.hidden = false; n.style.animation = 'none'; n.offsetHeight; n.style.animation = '';
+    setTimeout(() => {
+      n.hidden = true; if (tier) dawn();
+      if (b.dying) return;
+      b.hold = null; b.sx = b.sy = 0; b.want = radius(rec) * scale; b.vy = -260; b.vx = (Math.random() - .5) * 200;
+      setTimeout(() => { b.ghost = false; if (pinball()) { b.shade = f.c[0]; pin.fly(b); } fit(); kick(); }, 260); kick();
+    }, show);
+  }, wait);
 }
+// Everything in the box jumps.
+function quake(v) { for (const b of world.bodies) if (!b.hold && !b.ghost && !b.fly) { b.vy = -v * (.55 + .6 * Math.random()); b.vx = (b.vx || 0) + (Math.random() - .5) * v * .5; } A.thump(v / 620); kick(); }
 
 // ---------- the list
 const dayColor = () => DAY_COLORS[D.dateOf(D.today()).getDay()];
@@ -250,8 +283,9 @@ function render() {
   }
   if (D.backupDue()) kids.unshift(el('div', { className: 'nudge' }, el('p', {}, D.S.saved ? 'Your last backup is over a week old.' : 'Your marbles are only on this phone.'),
     el('button', { on: { click: saveFile } }, 'Save a backup'), el('button', { className: 'dimB', on: { click: () => { D.S.later = D.now(); D.save(); render(); } } }, 'Not now')));
-  if (!home || D.S.sample) kids.unshift(el('div', { className: 'nudge' }, el('p', {}, 'Pinball: tick anything, or'),
-    ...[['Shoot one', 1], ['Shoot six', 6]].map(([n, k]) => el('button', { on: { click: () => {
+  if (!home || D.S.sample) kids.unshift(el('div', { className: 'nudge' }, el('p', {}, 'Try a find:'),
+    ...[['Epic', 'e5'], ['Legendary', 'l1']].map(([n, k]) => el('button', { on: { click: () => { A.unlock(); if (performance.now() < showing) return; const m = D.give({ k }); D.save(); hero(); reveal(m, W / 2, H + 40); } } }, n)),
+    ...[['Shoot six', 6]].map(([n, k]) => el('button', { on: { click: () => {
       A.unlock();
       const from = [...document.querySelectorAll('section .sock')].map(s => s.getBoundingClientRect()).filter(r => r.top > 60 && r.bottom < pitTop);
       for (let i = 0; i < k; i++) setTimeout(() => { const r = from[Math.floor(Math.random() * from.length)]; if (r) { shoot(D.give({ c: Math.floor(Math.random() * 8), s: 2 }), r.left + 21, r.top + 21, i === 0 && k > 1 ? true : undefined); D.save(); hero(); } }, i * 170);
@@ -327,7 +361,7 @@ function after(it, li, was) {
   if (!was && all.length && all.every(i => D.isDone(i)) && !D.S.perfect[t]) {
     D.S.perfect[t] = 1; D.save();
     root.classList.remove('full');
-    const began = performance.now(), go = () => pin.flying && performance.now() - began < 5000 ? setTimeout(go, 50) : flood();       // the last marble first plays its way down
+    const began = performance.now(), go = () => (pin.flying || performance.now() < showing) && performance.now() - began < 9000 ? setTimeout(go, 50) : flood();       // the last marble first plays its way down
     setTimeout(go, calm ? 0 : 620);
   }
 }
@@ -626,18 +660,25 @@ function shelf() {
   const all = D.S.marbles, weeks = new Map(), have = new Map();
   for (const m of all) { const w = D.weekOf(m.d); weeks.set(w, [...(weeks.get(w) || []), m]); if (m.k) have.set(m.k, (have.get(m.k) || 0) + 1); }
   const jars = [...weeks].sort((a, b) => b[0].localeCompare(a[0])).slice(0, 16);
-  const cw = Math.min(520, innerWidth - 68), cell = cw / 4, dots = el('canvas');
-  snapshot(dots, FINDS.map((f, i) => ({ x: cell * (i % 4 + .5), y: cell * (Math.floor(i / 4) + .5), r: cell * (have.has(f.id) ? .4 : .3), q: [.2, .1, .3, .92], alpha: have.has(f.id) ? 1 : .16,
-    look: have.has(f.id) ? look({ k: f.id, x: 5 + i }) : { kind: 4, a: '#8a8a94', b: '#44444c', seed: 1 } })), cw, cell * 4);
-  dots.addEventListener('click', e => { const b = dots.getBoundingClientRect(), f = FINDS[Math.floor((e.clientX - b.left) / cell) + 4 * Math.floor((e.clientY - b.top) / cell)]; if (f) toast(have.has(f.id) ? `${f.name}${have.get(f.id) > 1 ? ' ×' + have.get(f.id) : ''}` : f.id === 'steelie' ? 'Ride out an urge to get this one' : 'Not found yet'); });
-  dots.setAttribute('role', 'img'); dots.setAttribute('aria-label', 'Found: ' + ([...have.keys()].map(k => FINDS.find(f => f.id === k)?.name).join(', ') || 'none yet'));
+  const cw = Math.min(520, innerWidth - 68), cell = cw / 4;
+  const grid = tier => {
+    const list = D.all[tier], rows = Math.ceil(list.length / 4), c = el('canvas'), at = i => [pad + cell * (i % 4 + .5), pad + cell * (Math.floor(i / 4) + .5)], big = [.4, .38, .27][tier], pad = tier === 2 ? cell * .14 : 0;
+    snapshot(c, list.flatMap((f, i) => { const [x, y] = at(i); return have.has(f.id) ? [{ x, y, r: cell * big, q: [.2, .1, .3, .92], look: look({ k: f.id, x: 5 + i }) }] : tier ? [] : [{ x, y, r: cell * .3, q: [.2, .1, .3, .92], alpha: .16, look: { kind: 4, a: '#8a8a94', b: '#44444c', seed: 1 } }]; }), cw + 2 * pad, cell * rows + 2 * pad); if (pad) c.style.margin = `${-pad}px`;
+    if (tier) {                                    // what is still to be found stays a secret
+      const g = c.getContext('2d'), k = c.width / (cw + 2 * pad); g.scale(k, k); g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `800 ${cell * .27}px Unbounded`; g.lineWidth = 1.5;
+      list.forEach((f, i) => { if (have.has(f.id)) return; const [x, y] = at(i); g.strokeStyle = tier === 2 ? '#7d6a35' : '#4c4666'; g.fillStyle = tier === 2 ? '#a68c45' : '#6d6492'; g.setLineDash([4, 5]); g.beginPath(); g.arc(x, y, cell * .3, 0, 7); g.stroke(); g.fillText('?', x, y + 1); });
+    }
+    c.addEventListener('click', e => { const b = c.getBoundingClientRect(), f = list[Math.floor((e.clientX - b.left - pad) / cell) + 4 * Math.floor((e.clientY - b.top - pad) / cell)]; if (f) toast(have.has(f.id) ? `${f.name}${have.get(f.id) > 1 ? ' ×' + have.get(f.id) : ''}` : f.id === 'steelie' ? 'Ride out an urge to get this one' : 'Not found yet'); });
+    c.setAttribute('role', 'img'); c.setAttribute('aria-label', 'Found: ' + (list.filter(f => have.has(f.id)).map(f => f.name).join(', ') || 'none yet'));
+    return [el('h2', {}, ['Rare', 'Epic', 'Legendary'][tier], el('small', {}, `${D.found(tier)} of ${list.length}`)), el('div', { className: 'finds' }, c)];
+  };
   const page = $('shelf'), habits = D.S.items.filter(i => i.kind !== 'once');
   page.replaceChildren(
     el('div', { className: 'bar' }, el('button', { 'aria-label': 'Close', on: { click: () => { page.hidden = true; A.tap(); } } }, icon(CLOSE))),
     el('h1', {}, String(all.length)),
     el('p', { className: 'cap' }, all.length === 1 ? 'marble so far' : 'marbles so far'),
     ...(jars.length ? [el('h2', {}, 'Weeks'), el('div', { className: 'jars' }, jars.map(([w, l]) => el('div', { className: 'jar' }, el('div', {}, jar(l, 142, 176)), el('strong', {}, s_(l.length, 'marble')), el('small', {}, w === D.weekOf(D.today()) ? 'This week' : `${fmt(w, { day: 'numeric', month: 'short' })} to ${fmt(D.plus(w, 6), { day: 'numeric', month: 'short' })}`))))] : []),
-    el('h2', {}, 'Rare marbles', el('small', {}, `${have.size} of ${FINDS.length}`)), el('div', { className: 'finds' }, dots),
+    ...grid(2), ...grid(1), ...grid(0),
     ...(habits.length ? [el('h2', {}, 'Habits', el('small', {}, 'Last 4 weeks')), el('div', { className: 'lines' }, habits.map(it => el('button', { className: 'line', css: { '--c': COLORS[it.color] }, on: { click: () => details(it) } }, el('strong', {}, it.title), el('span', {}, it.kind === 'break' ? `${s_(D.clear(it), 'day')} clear` : `${D.run(it).now} in a row`), el('div', { className: 'bits' }, bits(it, 28).map(c => el('i', { className: c }))))))] : []));
   page.hidden = false; page.scrollTop = 0;
 }
@@ -693,4 +734,4 @@ async function start() {
   if (home) { fetchList(); if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {}); navigator.storage?.persist?.().catch(() => {}); }
 }
 start();
-if (location.hostname === 'localhost') window.__plink = { D, world, urge, flood, take, pin, shoot, merge: D.merge, render, check, get held() { return held; } };
+if (location.hostname === 'localhost') window.__plink = { D, world, urge, flood, take, pin, shoot, reveal, merge: D.merge, render, check, get held() { return held; } };

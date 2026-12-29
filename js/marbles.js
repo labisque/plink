@@ -1,4 +1,5 @@
 // Glass marbles, drawn by a small shader: each one is a real sphere with something inside it.
+import { GEMS, VERT as GEM_VERT, frag, reach } from './gems.js';
 
 export const COLORS = ['#ff5a4d', '#ff9a1f', '#ffd21f', '#b4e62c', '#3fdc9a', '#48c2ff', '#93a2ff', '#ff86c8'];
 export const DAY_COLORS = ['#ff86c8', '#48c2ff', '#ff7a5c', '#ffd21f', '#3fdc9a', '#ffa02e', '#a3adff']; // Sunday first
@@ -156,6 +157,8 @@ const col = hex => RGB.get(hex) || (RGB.set(hex, rgb(hex)), RGB.get(hex));
 
 // How a marble looks: a regular one from its color and seed, a find from the list.
 export function look(m) {
+  const gem = typeof m.k === 'string' && GEMS.find(g => g.id === m.k);
+  if (gem) return { gem, kind: 3, a: gem.c[0], b: gem.c[1], seed: 1 + (m.x || 1) % 9 };
   const find = typeof m.k === 'string' && FINDS.find(f => f.id === m.k);
   if (find) return { kind: find.kind, a: find.c[0], b: find.c[1], seed: m.x || 1 };
   const x = m.x || 1, kind = x % 3 === 0 ? 1 : 0;
@@ -178,17 +181,34 @@ export class Renderer {
       if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(s));
       return s;
     };
-    const prog = gl.createProgram();
-    gl.attachShader(prog, sh(gl.VERTEX_SHADER, VERT)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FRAG));
-    gl.linkProgram(prog); gl.useProgram(prog);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    let off = 0;
+    const make = (v, f) => { const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, v)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, f)); gl.linkProgram(p); return p; };
+    const prog = make(VERT, FRAG), buffer = gl.createBuffer(), square = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, square); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]), gl.STATIC_DRAW);
+    const on = []; let off = 0;
     for (const [name, n] of [['aCorner', 2], ['aAt', 3], ['aQ', 4], ['aA', 3], ['aB', 3], ['aK', 3]]) {
-      const at = gl.getAttribLocation(prog, name);
-      gl.enableVertexAttribArray(at);
-      gl.vertexAttribPointer(at, n, gl.FLOAT, false, FLOATS * 4, off * 4);
+      on.push([gl.getAttribLocation(prog, name), n, off]);
       off += n;
     }
+    this.plain = () => { gl.useProgram(prog); gl.bindBuffer(gl.ARRAY_BUFFER, buffer); for (const [at, n, o] of on) { gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, n, gl.FLOAT, false, FLOATS * 4, o * 4); } };
+    // An epic or a legendary marble has a shader of its own, made when it is first drawn.
+    const made = {};
+    this.warm = g => {                             // false: this phone cannot draw it, so it gets a plain marble in its colors
+      if (g.id in made) return made[g.id];
+      try {
+        const p = make(GEM_VERT, frag(g));
+        if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw 0;
+        return made[g.id] = { p, at: gl.getAttribLocation(p, 'aCorner'), u: Object.fromEntries(['uSize', 'uAt', 'uReach', 'uPx', 'uAlpha', 'Q', 't', 'e', 'S'].map(n => [n, gl.getUniformLocation(p, n)])) };
+      } catch { return made[g.id] = false; }
+    };
+    this.gem = (m, t) => {
+      const g = m.look.gem, { p, at, u } = this.warm(g);
+      gl.useProgram(p); gl.bindBuffer(gl.ARRAY_BUFFER, square);
+      for (const [a] of on) if (a !== at) gl.disableVertexAttribArray(a);
+      gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
+      gl.uniform2f(u.uSize, this.w, this.h); gl.uniform3f(u.uAt, m.x, m.y, m.r); gl.uniform1f(u.uReach, reach(g)); gl.uniform1f(u.uPx, m.r * this.dpr);
+      gl.uniform1f(u.uAlpha, m.alpha ?? 1); gl.uniform4f(u.Q, ...m.q); gl.uniform1f(u.t, t); gl.uniform1f(u.e, m.e || 0); gl.uniform1f(u.S, m.look.seed);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+    };
     this.uSize = gl.getUniformLocation(prog, 'uSize'); this.uDpr = gl.getUniformLocation(prog, 'uDpr');
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     this.gl = gl;
@@ -199,13 +219,13 @@ export class Renderer {
     if (this.canvas.height !== H) this.canvas.height = H;
     this.w = w; this.h = h; this.dpr = dpr;
   }
-  // list: {x, y, r, q, look, alpha, glow}
-  draw(list) {
+  // list: {x, y, r, q, look, alpha, glow, e}
+  draw(list, t = performance.now() / 1000 % 3600) {
     const gl = this.gl;
     if (!gl) return;
     const quads = [];
     for (const m of list) if (m.glow) quads.push([m, true]);
-    for (const m of list) quads.push([m, false]);
+    for (const m of list) if (!m.look.gem || !this.warm(m.look.gem)) quads.push([m, false]);
     const data = new Float32Array(quads.length * 6 * FLOATS);
     let o = 0;
     for (const [m, isGlow] of quads) {
@@ -219,10 +239,13 @@ export class Renderer {
     }
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
-    if (!o) return;
-    gl.uniform2f(this.uSize, this.w, this.h); gl.uniform1f(this.uDpr, this.dpr);
-    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STREAM_DRAW);
-    gl.drawArrays(gl.TRIANGLES, 0, o / FLOATS);
+    if (o) {
+      this.plain();
+      gl.uniform2f(this.uSize, this.w, this.h); gl.uniform1f(this.uDpr, this.dpr);
+      gl.bufferData(gl.ARRAY_BUFFER, data, gl.STREAM_DRAW);
+      gl.drawArrays(gl.TRIANGLES, 0, o / FLOATS);
+    }
+    for (const m of list) if (m.look.gem && this.warm(m.look.gem)) this.gem(m, t);
   }
 }
 
@@ -231,7 +254,7 @@ let still;
 export function snapshot(target, list, w, h, dpr = Math.min(3, devicePixelRatio || 2)) {
   still ||= new Renderer(document.createElement('canvas'), true);
   still.size(w, h, dpr);
-  still.draw(list);
+  still.draw(list, 4.2);
   target.width = w * dpr; target.height = h * dpr;
   target.style.width = w + 'px'; target.style.height = h + 'px';
   const c = target.getContext('2d');

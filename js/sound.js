@@ -86,8 +86,17 @@ export function flood() {
   [0, 4, 7, 11, 14, 16, 19, 23, 24, 28, 31].forEach((n, i) => bar(note(n), .17, .25 + i * .15));
   [0, 7, 12, 16, 19, 24].forEach(n => tone(note(n - 12), { at: 2.05, vol: .13, len: 2.8, attack: .02, type: 'triangle', room: 1.4 }));
 }
-export function find() {
+// Before an epic or a legendary marble: a breath, or a heart that beats three times in the dark
+export function hush(tier) { if (!ready()) return; tone(note(-12), { to: note(tier === 2 ? 0 : -5), len: tier === 2 ? 2 : .6, vol: .1, attack: tier === 2 ? 1.6 : .35, type: 'triangle', room: 2 }); }
+export function thump(k) { if (!ready()) return; tone(92, { to: 34, len: .3, vol: .3 + .35 * k, room: .4 }); tone(60, { to: 30, at: .14, len: .3, vol: .2 + .2 * k, room: .4 }); }
+export function find(tier = 0) {
   if (!ready()) return;
+  if (tier) {
+    const run = tier === 2 ? [0, 7, 12, 16, 19, 24, 28, 31, 36, 40, 43, 48] : [7, 12, 16, 19, 23, 26, 31, 35];
+    run.forEach((n, i) => { bar(note(n), .13, i * (tier === 2 ? .085 : .06)); if (tier === 2) tone(note(n), { at: i * .085, vol: .035, len: 1.8, type: 'triangle', room: 2.4 }); });
+    for (const n of tier === 2 ? [-12, 0, 7, 16, 24] : [0, 7, 14, 23]) tone(note(n), { at: tier === 2 ? 1.05 : .5, vol: .06, len: tier === 2 ? 3 : 1.9, attack: .12, type: 'triangle', room: 2.2 });
+    return;
+  }
   [12, 19, 24, 28, 31, 36].forEach((n, i) => bar(note(n), .13, i * .07));
   tone(note(36), { at: .45, vol: .05, len: 1.7, attack: .2, room: 2 });
 }
