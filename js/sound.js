@@ -56,6 +56,16 @@ export function tick(share, size = 2) {
   bar(note(SCALE[Math.round(Math.min(1, Math.max(0, share)) * (SCALE.length - 1))]), .3);
   tone(size > 2 ? 90 : 150, { vol: size > 2 ? .5 : .22, len: .14, to: 50, room: 0 });
 }
+// Pinball: every bounce is the next step of the scale, and the box answers with a chord
+export function launch() { if (ready()) { tone(140, { to: 560, len: .17, vol: .13, type: 'triangle', room: .5 }); tone(70, { to: 40, len: .1, vol: .4, room: 0 }); } }
+export function ping(n, knob) {
+  if (!ready()) return;
+  const f = note(SCALE[Math.min(SCALE.length - 1, n)]);
+  bar(f, knob ? .13 : .2);
+  if (knob) { tone(f * 2, { vol: .07, len: .5, type: 'triangle', room: 1.2 }); tone(1900, { to: 700, len: .03, vol: .08, room: .2 }); }
+  else tone(170, { to: 80, len: .07, vol: .16, room: .1 });
+}
+export function land(n) { if (ready() && n > 2) [0, 7, 12, 16].forEach((k, i) => tone(note(k), { at: i * .025, vol: .075, len: .9, attack: .004, type: 'triangle', room: 1.2 })); }
 export function untick() { if (ready()) tone(420, { vol: .16, len: .16, to: 190, room: .4 }); }
 
 // Glass on glass: smaller marbles ring higher, harder hits ring louder.

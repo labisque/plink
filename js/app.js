@@ -3,6 +3,7 @@ import { World, turn, randomQuat } from './physics.js';
 import { Renderer, snapshot, look, COLORS, DAY_COLORS, FINDS } from './marbles.js';
 import * as A from './sound.js';
 import { BASICS } from './basics.js';
+import { Pinball } from './pinball.js';
 
 const home = /(^|\.)github\.io$|^localhost$|^127\./.test(location.hostname);   // else it is the try-out page
 const $ = i => document.getElementById(i), root = document.documentElement;
@@ -25,6 +26,9 @@ const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 // ---------- the pit
 const world = new World(), glass = new Renderer($('glass'));
+const pin = new Pinball(world, $('scroll'));
+pin.onHit = (b, n, p) => A.ping(n + (b.fly?.from || 0), p.knob);
+pin.onLand = (b, n) => A.land(n);
 glass.onRestore = () => kick();
 const water = $('water').getContext('2d');
 let W = 0, H = 0, pitTop = 0, dpr = 1, running = false, before = 0, flooding = null, held = null;
@@ -44,7 +48,7 @@ function measure() {
   const a = $('add');
   world.statics = [{ x: W / 2, y: a.offsetTop + a.offsetHeight / 2, r: a.offsetWidth / 2 + 1.5, add: true }];
   for (const b of world.bodies) { b.x = Math.min(world.x1 - b.r, Math.max(world.x0 + b.r, b.x)); b.y = Math.min(world.floor - b.r, b.y); }
-  fit(); kick();
+  fit(); pin.clear(); kick();
 }
 // Many marbles in one week get a little smaller, so that the pit never overflows.
 let scale = 1;
@@ -68,10 +72,11 @@ function frame(t) {
   const dt = Math.min(.034, Math.max(.001, (t - before) / 1000));
   before = t;
   if (flooding) flow(dt);
+  pin.step(dt);
   world.step(dt);
   for (const b of world.bodies) if (b.dying && b.r < 2) world.remove(b);
   paint(dt);
-  if (world.asleep && !flooding && !held) { running = false; return; }
+  if (world.asleep && !flooding && !held && !pin.busy) { running = false; return; }
   requestAnimationFrame(frame);
 }
 function paint(dt) {
@@ -172,7 +177,7 @@ function reveal(rec, x, y) {
   const n = $('found');
   n.replaceChildren(el('span', {}, f.name, el('small', {}, seen === FINDS.length ? 'All 16 found' : `${seen} of ${FINDS.length} rare marbles found`)));
   n.hidden = false; n.style.animation = 'none'; n.offsetHeight; n.style.animation = '';
-  setTimeout(() => { n.hidden = true; if (b.dying) return; b.hold = null; b.sx = b.sy = 0; b.want = radius(rec) * scale; b.vy = -260; b.vx = (Math.random() - .5) * 200; setTimeout(() => { b.ghost = false; fit(); kick(); }, 260); kick(); }, 2100);
+  setTimeout(() => { n.hidden = true; if (b.dying) return; b.hold = null; b.sx = b.sy = 0; b.want = radius(rec) * scale; b.vy = -260; b.vx = (Math.random() - .5) * 200; setTimeout(() => { b.ghost = false; if (pinball()) { b.shade = f.c[0]; pin.fly(b); } fit(); kick(); }, 260); kick(); }, 2100);
 }
 
 // ---------- the list
@@ -245,8 +250,14 @@ function render() {
   }
   if (D.backupDue()) kids.unshift(el('div', { className: 'nudge' }, el('p', {}, D.S.saved ? 'Your last backup is over a week old.' : 'Your marbles are only on this phone.'),
     el('button', { on: { click: saveFile } }, 'Save a backup'), el('button', { className: 'dimB', on: { click: () => { D.S.later = D.now(); D.save(); render(); } } }, 'Not now')));
+  if (!home || D.S.sample) kids.unshift(el('div', { className: 'nudge' }, el('p', {}, 'Pinball: tick anything, or'),
+    ...[['Shoot one', 1], ['Shoot six', 6]].map(([n, k]) => el('button', { on: { click: () => {
+      A.unlock();
+      const from = [...document.querySelectorAll('section .sock')].map(s => s.getBoundingClientRect()).filter(r => r.top > 60 && r.bottom < pitTop);
+      for (let i = 0; i < k; i++) setTimeout(() => { const r = from[Math.floor(Math.random() * from.length)]; if (r) { shoot(D.give({ c: Math.floor(Math.random() * 8), s: 2 }), r.left + 21, r.top + 21, i === 0 && k > 1 ? true : undefined); D.save(); hero(); } }, i * 170);
+    } } }, n))));
   if (D.S.sample) kids.push(el('p', { className: 'note' }, 'This is a sample list. ', el('button', { on: { click: () => { D.replaceAll({}); location.reload(); } } }, 'Start empty')));
-  box.replaceChildren(...kids);
+  box.replaceChildren(...kids); pin.clear();
   $('date').textContent = fmt(D.today(), { weekday: 'long', day: 'numeric', month: 'long' });
   theme(); hero(true);
 }
@@ -295,22 +306,29 @@ function drop(it, li, rec) {
   const r = li?.querySelector('.sock').getBoundingClientRect(), x = r ? r.left + r.width / 2 : W / 2, y = r ? r.top + r.height / 2 : 0;
   A.tick(D.share(), rec.s);
   if (rec.k) setTimeout(() => reveal(rec, x, y), 160);
+  else if (pinball()) shoot(rec, x, y, D.visible().all.every(i => D.isDone(i)) || undefined);
   else put(rec, { x, y, vx: 60 + Math.random() * 190, vy: -420 - Math.random() * 120 });
+}
+const pinball = () => D.S.set.pinball && !calm;
+function shoot(rec, x, y, high) {
+  const b = put(rec, { x, y, shade: COLORS[rec.c] });
+  pin.launch(b, high); A.launch();
 }
 function back(rec) {
   const b = rec && world.bodies.find(b => b.rec === rec);
   if (b?.hold) $('found').hidden = true;                 // undone while it was still being shown
-  if (b) { b.dying = true; b.ghost = true; b.hold = b.grab = null; b.want = 0; b.vy = -260; }
+  if (b) { b.dying = true; b.ghost = true; b.hold = b.grab = b.fly = null; b.want = 0; b.vy = -260; }
   fit(); kick();
 }
 function after(it, li, was) {
   if (li?.isConnected) { li.classList.remove('go'); li.offsetHeight; li.classList.add('go'); sync(it, li); }
-  hero(); theme();
+  hero(); theme(); pin.clear();
   const all = D.visible().all, t = D.today();
   if (!was && all.length && all.every(i => D.isDone(i)) && !D.S.perfect[t]) {
     D.S.perfect[t] = 1; D.save();
     root.classList.remove('full');
-    setTimeout(flood, calm ? 0 : 620);
+    const began = performance.now(), go = () => pin.flying && performance.now() - began < 5000 ? setTimeout(go, 50) : flood();       // the last marble first plays its way down
+    setTimeout(go, calm ? 0 : 620);
   }
 }
 
@@ -518,6 +536,7 @@ function settings() {
   sheet(el('h2', {}, 'Settings'),
     sw('Sound', 'Quiet when the iPhone is on silent', D.S.set.sound, async v => { D.S.set.sound = v; D.save(); A.setSound(v); A.unlock(); setTimeout(A.tap, 60); return v; }),
     home && sw('Tilt', 'The marbles roll when you tilt the phone. iPhone asks for permission again after each restart.', D.S.set.tilt, async v => { const ok = await tilt(v); D.S.set.tilt = v && ok; D.save(); if (v && !ok) toast('Motion is not allowed here'); return v && ok; }),
+    !calm && sw('Pinball', 'A new marble bounces down your list into the box', D.S.set.pinball, async v => { D.S.set.pinball = v; D.save(); return v; }),
     el('p', { className: 'lab' }, key ? 'Connected to Claude' : 'Connect to Claude'),
     box,
     el('div', { className: 'two' }, el('button', { className: 'big', on: { click: async () => { if (!box.value.trim()) { try { box.value = await navigator.clipboard.readText(); } catch { box.focus(); return; } } take(box.value); } } }, 'Paste'),
@@ -674,4 +693,4 @@ async function start() {
   if (home) { fetchList(); if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {}); navigator.storage?.persist?.().catch(() => {}); }
 }
 start();
-if (location.hostname === 'localhost') window.__plink = { D, world, urge, flood, take, merge: D.merge, render, check, get held() { return held; } };
+if (location.hostname === 'localhost') window.__plink = { D, world, urge, flood, take, pin, shoot, merge: D.merge, render, check, get held() { return held; } };

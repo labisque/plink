@@ -4,7 +4,7 @@ import { FINDS } from './marbles.js';
 const KEY = 'plink.v1';
 const blank = () => ({
   v: 1, items: [], log: {}, marbles: [], slips: {}, perfect: {}, urges: 0, week: null, saved: 0, later: 0,
-  set: { sound: true, tilt: false }, sync: { key: null, seen: {}, at: 0 },
+  set: { sound: true, tilt: false, pinball: true }, sync: { key: null, seen: {}, at: 0 },
 });
 export let S = blank();
 

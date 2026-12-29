@@ -16,6 +16,7 @@ export class World {
     this.lid = null;            // the upper edge of the tray: closed from inside while the phone is tilted
     this.surface = null;        // x => y of the liquid, while a day floods
     this.onHit = null;
+    this.flight = null;         // pinball: {pull, touch(b, h)} for marbles with b.fly
     this.quiet = 0;
   }
   wake() { this.quiet = 0; }
@@ -61,6 +62,7 @@ export class World {
         continue;
       }
       let ax = this.gx * g, ay = this.gy * g;
+      if (b.fly) { ax = 0; ay = this.flight.pull; }
       if (this.surface) {
         const under = Math.min(1, Math.max(0, (b.y + b.r - this.surface(b.x)) / (2 * b.r)));
         if (under) {
@@ -132,7 +134,7 @@ export class World {
       }
     }
 
-    for (const b of B) if (!b.hold) { b.vx = (b.x - b.px) / h; b.vy = (b.y - b.py) / h; }
+    for (const b of B) if (!b.hold) { b.vx = (b.x - b.px) / h; b.vy = (b.y - b.py) / h; if (b.fly) this.flight.touch(b, h); }
 
     // bounce, friction and spin
     for (const c of contacts) {
