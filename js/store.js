@@ -12,20 +12,23 @@ export let S = blank();
 export function load() {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) { const o = JSON.parse(raw); S = { ...blank(), ...o, set: { ...blank().set, ...o.set }, sync: { ...blank().sync, ...o.sync } }; return true; }
+    if (raw) { const o = JSON.parse(raw); S = { ...blank(), ...o, set: { ...blank().set, ...o.set }, sync: { ...blank().sync, ...o.sync } }; nameFinds(); return true; }
   } catch {}
   S = blank();
   return false;
 }
 // Another tab changed or cleared the data: take over what is stored now.
 export const onOtherTab = f => addEventListener('storage', e => { if (e.key === KEY || e.key === null) { load(); f(); } });
+// A marble remembers its day (d), time (h), task (i) and, as plain text, the task's name (n): a find at once, any other
+// marble when its task is deleted. So a story never depends on the list.
+function nameFinds() { for (const m of S.marbles) if (m.k && m.i && !m.n) { const it = byId(m.i); if (it) m.n = it.title; } }
 export function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); return true; } catch { return false; } }
 export function replaceAll(o) {
   const b = blank(), n = { ...b, ...o };
   for (const k in b) if (b[k] && typeof b[k] === 'object' && (Array.isArray(n[k]) !== Array.isArray(b[k]) || typeof n[k] !== 'object' || !n[k])) n[k] = b[k];
   const t = today();
   n.items = n.items.filter(i => i && goodId(i.id) && i.title).map(i => ({ ...i, kind: 'build', times: 1, size: 2, color: 0, order: 0, tiny: '', since: t, ...clean(i), created: isDay(i.created) && i.created <= t ? i.created : t, done: isDay(i.done) ? i.done : null, best: i.best | 0 }));
-  n.marbles = n.marbles.filter(m => m && isDay(m.d));
+  n.marbles = n.marbles.filter(m => m && isDay(m.d)).map(({ n: name, h, ...m }) => ({ ...m, ...(typeof name === 'string' && name ? { n: name.slice(0, 140) } : {}), ...(/^[0-2]\d:[0-5]\d$/.test(h) ? { h } : {}) }));
   for (const d in n.log) if (!isDay(d) || !n.log[d] || typeof n.log[d] !== 'object') delete n.log[d];
   for (const i in n.slips) if (!Array.isArray(n.slips[i])) delete n.slips[i];
   if (!isDay(n.week)) n.week = null;
@@ -86,7 +89,11 @@ export function clean(o) {
   return r;
 }
 export const byId = i => S.items.find(x => x.id === i);
-export function drop(i) { S.items = S.items.filter(x => x.id !== i); }
+export function drop(i) {
+  const it = byId(i);
+  if (it) for (const m of S.marbles) if (m.i === i && !m.n) m.n = it.title;
+  S.items = S.items.filter(x => x.id !== i);
+}
 
 export const entry = (day, i) => S.log[day]?.[i];
 export const count = (it, day) => entry(day, it.id)?.n || 0;
@@ -109,7 +116,8 @@ export const share = (day = today()) => {
 
 // ---------- doing things
 const seed = () => 1 + Math.floor(Math.random() * 9000);
-export function give(o) { const m = { d: today(), x: seed(), ...o }; S.marbles.push(m); return m; }
+const clock = () => { const d = new Date(now()); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+export function give(o) { const m = { d: today(), h: clock(), x: seed(), ...o }; S.marbles.push(m); return m; }
 
 // One tick gives one marble. Now and then it is a find: 1 in 20 for a finished habit, however many ticks that takes.
 export function tick(it, { day = today(), tiny = false } = {}) {
@@ -118,7 +126,8 @@ export function tick(it, { day = today(), tiny = false } = {}) {
   if (tiny) e.tiny = 1; else delete e.tiny;
   if (it.kind === 'once') it.done = day;
   const h = chance(day + it.id + e.n), lucky = day === today() && h % (20 * it.times) === 0;
-  const m = give({ d: day, i: it.id, c: it.color, s: tiny ? 1 : it.times > 1 ? 1 : it.size, k: lucky ? pick(tierOf(chance(it.id + e.n + day) / 2 ** 31, .01, .09), h) : 0 });
+  const k = lucky ? pick(tierOf(chance(it.id + e.n + day) / 2 ** 31, .01, .09), h) : 0;
+  const m = give({ d: day, i: it.id, c: it.color, s: tiny ? 1 : it.times > 1 ? 1 : it.size, k, ...(k ? { n: it.title } : {}) });
   save();
   return m;
 }

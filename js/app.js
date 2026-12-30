@@ -100,19 +100,81 @@ function paint(dt) {
   }
   list.sort((a, b) => a.r - b.r);
   glass.draw(list);
+  if (teller) overMarble();
 }
 
 // poke, grab and throw
-let finger = null;
+let finger = null, touch = null;                  // touch: this may become a tap on one marble
 $('pit').addEventListener('pointerdown', e => {
   A.unlock();
   let near = null, best = 46;
   for (const b of world.bodies) { const d = Math.hypot(b.x - e.clientX, b.y - e.clientY) - b.r; if (d < best) { best = d; near = b; } }
   if (near) { finger = near; near.grab = { x: e.clientX, y: e.clientY }; $('pit').setPointerCapture(e.pointerId); }
+  touch = near && best < 14 && near !== teller ? { b: near, x: e.clientX, y: e.clientY, t: performance.now() } : null;
+  hush();
   kick();
 });
 $('pit').addEventListener('pointermove', e => { if (finger) { finger.grab = { x: e.clientX, y: e.clientY }; world.wake(); } });
-for (const n of ['pointerup', 'pointercancel']) $('pit').addEventListener(n, () => { if (finger) finger.grab = null; finger = null; });
+for (const n of ['pointerup', 'pointercancel']) $('pit').addEventListener(n, e => {
+  if (finger) finger.grab = null;
+  finger = null;
+  const t = touch; touch = null;
+  if (t && n === 'pointerup' && performance.now() - t.t < 400 && Math.hypot(e.clientX - t.x, e.clientY - t.y) < 12) tell(t.b);
+});
+
+// ---------- where a marble came from
+const when = m => {
+  const day = m.d === D.today() ? 'Today' : m.d === D.plus(D.today(), -1) ? 'Yesterday' : fmt(m.d, { weekday: 'long', day: 'numeric', month: 'long', ...(m.d.slice(0, 4) === D.today().slice(0, 4) ? {} : { year: 'numeric' }) });
+  return m.h ? `${day}, ${m.h}` : day;             // the oldest marbles know only their day
+};
+const taskOf = m => (m.k && m.n) || D.byId(m.i)?.title || m.n || '';
+const how = m => {
+  const name = taskOf(m);
+  if (!m.i) return 'For finishing the whole day';
+  if (m.u || (m.k === 'steelie' && D.byId(m.i)?.kind === 'break')) return name ? `For riding out an urge: ${name}` : 'For riding out an urge';
+  return name ? `For ticking “${name}”` : 'For a task that you deleted';
+};
+let teller = null, tellT;                            // the marble that is telling its story
+function hush() { teller = null; $('tell').hidden = true; clearTimeout(tellT); }
+function tell(b) {
+  const m = b.rec, n = $('tell');
+  if (b.dying || b.hold || b.fly || !D.S.marbles.includes(m)) return;
+  const tier = D.levelOf(m.k), f = m.k && D.all[tier].find(f => f.id === m.k);
+  n.replaceChildren(el('div', {}, f
+    ? [el('strong', {}, f.name, el('em', {}, '  ' + ['Rare', 'Epic', 'Legendary'][tier])), el('span', {}, how(m)), el('span', {}, when(m))]
+    : [el('strong', {}, taskOf(m) || (m.i ? 'A task that you deleted' : 'A marble')), el('span', {}, when(m))]));
+  n.style.setProperty('--c', f ? '#fff' : COLORS[m.c] || '#fff');
+  teller = b; n.hidden = false; overMarble();
+  if (!calm) b.vy = -190;                          // it hops when it is spoken to
+  A.tap(); kick();
+  clearTimeout(tellT); tellT = setTimeout(hush, f ? 6500 : 4500);
+}
+// The bubble stays over its marble, inside the screen.
+function overMarble() {
+  const n = $('tell'), w = n.offsetWidth, h = n.offsetHeight, x = Math.min(W - 12 - w, Math.max(12, teller.x - w / 2));
+  if (teller.dying || !world.bodies.includes(teller)) return hush();
+  n.style.transform = `translate(${x.toFixed(1)}px, ${Math.max(60, teller.y - teller.r - 15 - h).toFixed(1)}px)`;
+  n.style.setProperty('--tail', Math.min(w - 22, Math.max(22, teller.x - x)) + 'px');
+}
+addEventListener('pointerdown', e => { if (teller && !$('pit').contains(e.target)) hush(); }, { capture: true, passive: true });
+// On the shelf: the marble, large and alive, with every time that it was found.
+function card(f, tier) {
+  const n = $('card'), c = el('canvas'), found = D.S.marbles.filter(m => m.k === f.id).reverse(), size = 280, r0 = [92, 94, 62][tier], shown = look({ k: f.id, x: 5 }), from = performance.now();
+  let last = 0;
+  const shut = () => { n.hidden = true; n.replaceChildren(); removeEventListener('keydown', esc); }, esc = e => { if (e.key === 'Escape') shut(); };
+  const turn = t => {
+    if (n.hidden) return;
+    if (t - last > 30) { last = t; const a = .5 + (calm ? 0 : (t - from) / 2600), k = Math.sin(a / 2); snapshot(c, [{ x: size / 2, y: size / 2, r: r0, q: [.28 * k, .94 * k, .19 * k, Math.cos(a / 2)], look: shown }], size, size, undefined, t / 1000 % 3600); }
+    if (!calm) requestAnimationFrame(turn);
+  };
+  n.style.setProperty('--b', f.c[1] || f.c[0]);
+  n.setAttribute('aria-label', f.name);
+  n.replaceChildren(c, el('h2', {}, f.name), el('p', { className: 'level' }, ['Rare', 'Epic', 'Legendary'][tier] + (found.length > 1 ? `, found ${found.length} times` : '')),
+    el('ul', {}, found.slice(0, 4).map(m => el('li', {}, el('strong', {}, how(m)), el('span', {}, when(m)))), found.length > 4 && el('li', {}, el('span', {}, `and ${found.length - 4} more`))),
+    el('button', {}, 'Close'));
+  n.onclick = shut; addEventListener('keydown', esc);
+  n.hidden = false; n.scrollTop = 0; A.tap(); turn(performance.now());
+}
 
 // tilt
 let moving = false;                                // the phone really sends its movements
@@ -609,7 +671,7 @@ function urge(it) {
   A.unlock();
   const box = $('urge'), area = $('uHold'), hum = A.hum();
   let t = 0, down = false, r = 16, pull = 0;
-  const rec = { k: 'steelie', x: 3, c: it.color, i: it.id }, q = randomQuat(), rest = () => Math.ceil(HOLD - t);
+  const rec = { k: 'steelie', x: 3, c: it.color, i: it.id, n: it.title, u: 1 }, q = randomQuat(), rest = () => Math.ceil(HOLD - t);
   $('uTitle').textContent = it.title;
   $('uText').textContent = 'Press and hold. The marble grows while you hold on.';
   box.hidden = false; $('add').hidden = true;
@@ -668,7 +730,7 @@ function shelf() {
       const g = c.getContext('2d'), k = c.width / (cw + 2 * pad); g.scale(k, k); g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `800 ${cell * .27}px Unbounded`; g.lineWidth = 1.5;
       list.forEach((f, i) => { if (have.has(f.id)) return; const [x, y] = at(i); g.strokeStyle = tier === 2 ? '#7d6a35' : '#4c4666'; g.fillStyle = tier === 2 ? '#a68c45' : '#6d6492'; g.setLineDash([4, 5]); g.beginPath(); g.arc(x, y, cell * .3, 0, 7); g.stroke(); g.fillText('?', x, y + 1); });
     }
-    c.addEventListener('click', e => { const b = c.getBoundingClientRect(), f = list[Math.floor((e.clientX - b.left - pad) / cell) + 4 * Math.floor((e.clientY - b.top - pad) / cell)]; if (f) toast(have.has(f.id) ? `${f.name}${have.get(f.id) > 1 ? ' ×' + have.get(f.id) : ''}` : f.id === 'steelie' ? 'Ride out an urge to get this one' : 'Not found yet'); });
+    c.addEventListener('click', e => { const b = c.getBoundingClientRect(), f = list[Math.floor((e.clientX - b.left - pad) / cell) + 4 * Math.floor((e.clientY - b.top - pad) / cell)]; if (f && have.has(f.id)) card(f, tier); else if (f) toast(f.id === 'steelie' ? 'Ride out an urge to get this one' : 'Not found yet'); });
     c.setAttribute('role', 'img'); c.setAttribute('aria-label', 'Found: ' + (list.filter(f => have.has(f.id)).map(f => f.name).join(', ') || 'none yet'));
     return [el('h2', {}, ['Rare', 'Epic', 'Legendary'][tier], el('small', {}, `${D.found(tier)} of ${list.length}`)), el('div', { className: 'finds' }, c)];
   };

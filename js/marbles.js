@@ -251,10 +251,10 @@ export class Renderer {
 
 // Still pictures (jars, the collection) share one hidden canvas.
 let still;
-export function snapshot(target, list, w, h, dpr = Math.min(3, devicePixelRatio || 2)) {
+export function snapshot(target, list, w, h, dpr = Math.min(3, devicePixelRatio || 2), t = 4.2) {
   still ||= new Renderer(document.createElement('canvas'), true);
   still.size(w, h, dpr);
-  still.draw(list, 4.2);
+  still.draw(list, t);
   target.width = w * dpr; target.height = h * dpr;
   target.style.width = w + 'px'; target.style.height = h + 'px';
   const c = target.getContext('2d');
